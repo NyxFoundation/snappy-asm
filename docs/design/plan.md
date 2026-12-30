@@ -68,6 +68,15 @@ Prove table entries from the bitwise specification or check their calculation
 in the kernel. Explicitly account for constant-table memory in the contract;
 do not assume successful input decoding or silently weaken frame preservation.
 
+Unit 1b implements slicing-by-16 with two independent eight-byte accumulators
+and a byte tail. Its 16 KiB table is calculated in Lean and explicitly owned
+in the machine contract. Linking those bytes at the resolved RIP-relative
+address remains a documented trust boundary, checked on GCC/Clang PIE and
+shared libraries. The pinned local comparison passed both rounds at 0.75 and
+0.73 times the software reference (3.1–3.2 GB/s versus 4.2–4.3 GB/s); see
+[measurement and reproduction](crc-performance.md). CI enforces the same
+relative gate. Consumer integration and block decompression remain later units.
+
 ## Verification contract for every delivery
 
 For all inputs satisfying explicit memory, layout and ABI preconditions, prove
@@ -81,7 +90,10 @@ Audit every `SnappyAsm` declaration, including private definitions and
 instances. Allow only `propext`, `Classical.choice`, and `Quot.sound`; reject
 new axioms and admissions. Negative controls must show the audit detects each
 class. The audit independently spells out each released Program's complete
-final theorem type and rejects its deletion or weakening. Every library Lean
+final theorem type and rejects its deletion or weakening. Apply every final
+theorem to a concrete satisfying state and reject empty shared ownership/call
+or frame predicates. The expected released assembly inventory comes from the
+same source entrypoint registry used by the emitter. Every library Lean
 source must occur in the imported environment; the source inventory permits
 only the separately built emitter, oracle and audit as non-library entrypoints.
 Build all final theorem modules in CI. No threshold or exclusion is

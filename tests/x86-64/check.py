@@ -73,7 +73,7 @@ def mutations(cc, original, temporary):
         ("read-u24", "2(%rsi)", "3(%rsi)", "read-overrun"),
         ("write-u24", "$16777216", "$16777217", "overflow-accepted"),
         ("write-u24", "movb %al, 2(%rdx)", "movb %al, 3(%rdx)", "write-overrun"),
-        ("masked-crc32c", "$2197175160", "$2197175161", "polynomial"),
+        ("masked-crc32c", "xorl 15360(%r8,%rcx,4)", "xorl 14336(%r8,%rcx,4)", "slice-index"),
         ("masked-crc32c", "$2726488792", "$2726488793", "mask"),
         ("masked-crc32c", ".Lsnappy_crc_finish:\n", ".Lsnappy_crc_finish:\nmovzbq (%rsi), %rax\n", "crc-overrun"),
         ("read-u24", "ret", "movq $0, 8(%rdi)\nret", "context-clobber"),
@@ -99,8 +99,9 @@ def main():
     parser.add_argument("--cc", choices=["gcc", "clang"], required=True)
     args = parser.parse_args()
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    assembly = sorted(ASM.glob("*.s"))
-    assert len(assembly) == 3
+    names = subprocess.check_output([str(ROOT / ".lake/build/bin/emit"), "--list"], text=True).splitlines()
+    assembly = [ASM / f"{name}.s" for name in names]
+    assert set(assembly) == set(ASM.glob("*.s")), "source/release inventory mismatch"
     with tempfile.TemporaryDirectory(prefix="snappy-native-") as directory:
         temporary = Path(directory)
         binary, library = temporary / "native", temporary / "native.so"

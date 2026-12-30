@@ -36,12 +36,32 @@ of `0xa282ead8` modulo 2^32. Empty input returns `0xa282ead8` and never
 dereferences its input pointer; null is allowed in that case.
 
 The caller owns valid addressable buffers of the stated sizes. Context,
-input/output and return cell must be disjoint. No concurrent mutation is
+input/output and return cell must be disjoint. CRC additionally owns the exact
+16,384-byte table at the address of the table label in the same `Program`;
+that span is disjoint from the context, input, return cell and arbitrary frame. No concurrent mutation is
 allowed. Physical spans must not wrap the address space. Even an overflowing
 writer call requires the three-byte output span; a short buffer is a caller
 error, not a checked wire-data error. The leaves do not allocate, retain
 pointers or use stack scratch. Standard SysV entry alignment and cleared DF
 are required. There is no fallback implementation.
+
+The added table premise is an intentional change from the bit-at-a-time
+contract. The functional claim is unchanged: every stated input length,
+including zero, terminates with `Spec.maskedCrc32c`. Slicing-by-16 uses two
+independent eight-byte accumulators, with a byte tail. `Spec.slicing16_correct`
+proves the word calculation equals sixteen specification byte steps for every
+CRC and both words. Each of the 4,096 table entries is defined by the same
+`crcBits` operation; serialization and bounded dword loads are proved, rather
+than assumed from a hand-maintained constant table. No CPU feature is required.
+
+Ordinary C/Rust callers allocate the context and input in stack/heap storage;
+the linker places this internal hidden table in a nonwritable, nonmergeable
+`.text` span. C string literals in `.rodata` also cannot overlap that span.
+A Rust adapter can keep its context private and take an ordinary input slice.
+These ordinary allocations satisfy the extra disjointness condition. C casts,
+unsafe Rust, custom linker scripts or deliberately constructed slices into
+code/table storage must satisfy the full contract explicitly. Read-only
+aliasing of input with the table is outside this separation contract.
 
 ## Proof coverage
 
@@ -49,7 +69,7 @@ are required. There is no fallback implementation.
 | --- | --- |
 | `Frame.U24.readU24_spec` | Total machine refinement for every three-byte input; exact value, result words, unchanged input/frame and SysV return |
 | `Frame.U24.writeU24_spec` | Total refinement for every u64; exact output or explicit rejection, preserved output on error, frame/context and SysV return |
-| `Frame.Crc.maskedCrc32c_spec` | Total refinement for every stated input length; exact masked CRC and count, unchanged input/frame and SysV return |
+| `Frame.Crc.maskedCrc32c_spec` | Total refinement for every stated input length; exact masked CRC and count, unchanged input/table/frame and SysV return |
 | `Frame.context_preserved` | All context words except 10–12 remain unchanged |
 | `Spec.readU24_bound`, `Spec.u24_roundtrip` | u24 range and successful encode/decode identity |
 
@@ -70,11 +90,17 @@ sources outside the library roots or the explicit emitter/oracle/audit
 entrypoints. The audit independently states the three complete public machine
 contracts, so deleting a theorem or adding an impossible assumption fails.
 Arithmetic uses kernel-checked lemmas; no native-evaluation proof axioms are
-accepted. Thirteen negative controls cover five admission/axiom forms, deletion
-and weakening of all three final theorems, an unimported module, and an
-unclassified source file. Mutated modules compile successfully in isolated
-artifact overlays before the audit must reject them; the original cache is
-never overwritten.
+accepted. Fifteen negative controls cover five admission/axiom forms, deletion
+and weakening of all three final theorems, an unimported module, an
+unclassified source file, and empty SysV call and caller-frame predicates.
+The audit also applies every final theorem to a concrete constructed machine
+state with nonempty input. This witnesses satisfiable ownership, layout and
+return-cell premises, including the CRC table. The model witness uses a valid
+synthetic instruction layout; it does not replace the native layout checks.
+The empty-predicate controls recompile these constructions against the changed
+definitions, so cached witness proofs cannot hide vacuity. Other mutated
+modules compile successfully in isolated artifact overlays before the audit
+must reject them; the original cache is never overwritten.
 
 Kraken models the integer callee-saved registers, stack and DF; its SysV model
 does not cover MXCSR or x87 control words. Hardware probes check those as well
@@ -88,7 +114,27 @@ theorems through pinned Kraken `toATT`, adding only ELF metadata. The release
 files in `asm/x86-64/generated` and the header have committed SHA-256 hashes.
 `scripts/check_generated.py` emits twice and compares both outputs byte for
 byte with the committed files and manifest. This detects stale/tampered
-artifacts; it is not a formal proof of the printer or assembler.
+artifacts; it is not a formal proof of the printer or assembler. The expected
+`.s` inventory comes from the emitter's entrypoint registry (`emit --list`),
+not from the generated directory. Missing and extra release files fail.
+
+The table label and data directives are part of that same `Program`. ELF
+metadata marks it hidden and gives it the computed length; RIP-relative LEA
+addresses it without a dynamic relocation. The function symbol ends at the
+table and the table remains in `.text`. `check_table_image.py` extracts all
+16 KiB from both GCC and Clang PIE and shared objects, compares them with
+`emit --crc-table`, checks section/segment write permissions and absence of
+runtime relocations into or referring to our code/table, and checks the LEA
+address. It repeats byte comparison after loading, exercises the CRC in both
+link modes, requires writes to fault, and rejects a one-byte corruption of
+each of the four linked images. Ordinary runtime startup/libc relocations
+outside this image are allowed.
+
+**Trust premise outside Lean:** the assembler/linker/loader install exactly
+those table bytes at the address assigned to that label, with the intended
+mapping. Kraken's data directives do not initialize data memory, and its
+access events do not model OS page permissions. The tests above provide
+concrete evidence for this premise; they do not prove the toolchain or loader.
 
 CI builds every final theorem, audits declarations and negative controls,
 checks pins and generated artifacts, and assembles/tests with both GCC and
@@ -100,7 +146,7 @@ Explicit known answers include empty input, `123456789`, and all five
 [RFC 3720 B.4 vectors](https://www.rfc-editor.org/rfc/rfc3720#appendix-B.4),
 including the 48-byte iSCSI PDU. The corpus includes 65,536-byte
 blocks, all single bytes, deterministic random data, zeroes and `0xff` data.
-Eight native mutations must fail (read/write overrun, overflow, polynomial,
+Eight native mutations must fail (read/write overrun, overflow, slice index,
 mask, CRC overread, context and callee-saved clobber). Guard pages surround
 context and buffers at both ends; CRC input is read-only.
 The public header is compiled strictly as C11 and C++11/14/17/20 with both
@@ -111,7 +157,11 @@ The trusted base remains Lean's kernel, Kraken's ISA/memory/layout model,
 the protocol specification, printer, assembler/linker, loader and hardware.
 Native testing supplies evidence for the unproved artifact/toolchain bridge.
 CRC is an error-detection checksum, not authentication. No cryptographic
-security or performance claim is made.
+security claim is made. Reproducible performance checks are documented in
+[CRC performance](crc-performance.md). On the measured Ryzen 9 PRO 8945HS,
+released assembly achieved 3,115–3,163 MB/s versus the same pinned `snap`
+software path's 4,212–4,264 MB/s (73–75%). These are workload/host measurements,
+not a proof of throughput on every machine.
 
 ## Provenance and integration boundary
 

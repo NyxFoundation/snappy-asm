@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 
 from check_contracts import check_contracts, check_orphan
+from check_witnesses import check_witnesses
 
 ROOT = Path(__file__).resolve().parents[1]
 MUTATIONS = {
@@ -59,6 +60,7 @@ def main() -> None:
             print(f"Audit rejected {name}")
     check_contracts()
     check_orphan()
+    check_witnesses()
 
 
 if __name__ == "__main__":

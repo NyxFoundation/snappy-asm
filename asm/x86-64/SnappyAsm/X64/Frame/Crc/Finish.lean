@@ -1,4 +1,5 @@
 import SnappyAsm.X64.Frame.Crc.Loop
+import SnappyAsm.X64.Frame.Crc.Rip
 import SnappyAsm.X64.Frame.Return
 
 namespace SnappyAsm.X64.Frame.Crc
@@ -45,10 +46,9 @@ theorem mask_exec (s : MachineData) (c : BitVec 32)
     (hc : s.regs.r10.toBitVec = c.zeroExtend 64) :
     Eventually (step1 exe)
       (fun st => saved st.data = saved s ∧ st.data.dmem = s.dmem ∧
-        st.pc = (exe).addrOf 73 ∧ st.data.regs.rax = 0 ∧
+        st.pc = (exe).addrOf 87 ∧ st.data.regs.rax = 0 ∧
         st.data.regs.r10.toBitVec = (maskCrc (c ^^^ 0xffffffff#32)).zeroExtend 64 ∧
-        st.data.regs.r11 = s.regs.r11) ⟨s, (exe).addrOf 62⟩ := by
-  refine label_step rfl ?_
+        st.data.regs.r11 = s.regs.r11) ⟨s, (exe).addrOf 77⟩ := by
   refine const_step rfl rfl ?_
   refine xor_step rfl ?_
   intro f1
@@ -73,25 +73,6 @@ theorem mask_exec (s : MachineData) (c : BitVec 32)
     ((s.regs.r10.toBitVec ^^^ 0xffffffff#64) >>> 15)) + 0xa282ead8#64) &&& 0xffffffff#64 = _
   rw [hc]
   exact mask_arithmetic c
-
-theorem initialize_exec (s : MachineData) (C : List UInt8) (p : BitVec 64)
-    (R : Mem 64 → Prop) (hC : C.length = 256) (hdi : s.regs.rdi.toBitVec = p)
-    (hm : s.dmem =⋆ Eq (C.At p) ⋆ R) :
-    Eventually (step1 exe)
-      (fun st => saved st.data = saved s ∧ st.data.dmem = s.dmem ∧ st.pc = (exe).addrOf 6 ∧
-        st.data.regs.rsi.toBitVec = qwordAt C 10 ∧ st.data.regs.rdx.toBitVec = qwordAt C 11 ∧
-        st.data.regs.r10.toBitVec = (0xffffffff#32).zeroExtend 64 ∧
-        st.data.regs.r9.toBitVec = 0x82f63b78#64 ∧ st.data.regs.r11.toBitVec = qwordAt C 11)
-      ⟨s, (exe).addrOf 0⟩ := by
-  refine label_step rfl ?_
-  refine load_step 10 rfl hm (by omega) (by omega)
-    (by change s.regs.rdi.toBitVec + 80#64 = p + 80#64; rw [hdi]) ?_
-  refine load_step 11 rfl hm (by omega) (by omega)
-    (by change s.regs.rdi.toBitVec + 88#64 = p + 88#64; rw [hdi]) ?_
-  refine move_step rfl rfl ?_
-  refine const_step rfl rfl ?_
-  refine const_step rfl rfl ?_
-  exact Eventually.done _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end
 end SnappyAsm.X64.Frame.Crc
