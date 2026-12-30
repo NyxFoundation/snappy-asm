@@ -9,8 +9,10 @@ tags:
 
 # Raw block decompression measurements
 
-The revised decoder meets the unchanged 0.5 ratio in every measured
-class/round on the local host. This gate visits varied blocks; the old
+The `f6c139a` measurements below met the unchanged 0.5 ratio in every
+class/round on the local host. The subsequent alignment-only multi-runner
+measurements **do not meet the gate on every CPU**, as recorded below.
+This gate visits varied blocks; the old
 repeated-single-block benchmark was insufficient and is superseded.
 The completed-prefix rejection contract remains unchanged. Host measurements
 are not a hardware-independent performance guarantee; CI repeats the gate.
@@ -156,6 +158,70 @@ These runner labels do not select a CPU model. Report the observed per-model
 minima, including failed initial attempts, rather than inferring an AMD or
 Intel model from the runner label. The earlier successful `f6c139a` CI run
 used AMD EPYC 7763, not 9V74, and had a minimum ratio of 0.516.
+
+### Two complete CI executions at 157f67e
+
+The [run and its rerun](https://github.com/NyxFoundation/snappy-asm/actions/runs/52851548300)
+executed ten jobs with the same 33 classes, two rounds, 400 interleaved samples
+and unchanged single-retry rule. GCC was 13.3.0 and Rust 1.97.1 on every host.
+Minima include initial failures even if their permitted retry passed.
+
+| Attempt / job | CPU | Minimum ratio | Speed result |
+| --- | --- | ---: | --- |
+| 1 / proofs-and-audit | EPYC 9V74 | 0.508936 | Pass, only 1.79% relative margin over 0.5 |
+| 1 / sample 1 | EPYC 9V74 | 0.551467 | Pass |
+| 1 / sample 2 | EPYC 7763 | 0.547272 | Pass |
+| 1 / sample 3 | Xeon 6975P-C | 0.425443 | Fail, 16/100-byte incompressible |
+| 1 / sample 4 | Xeon 6975P-C | 0.429952 | Fail, 16/100-byte incompressible |
+| 2 / proofs-and-audit | Xeon Platinum 8573C | 0.308299 | Fail, 16/100-byte incompressible |
+| 2 / sample 1 | Xeon 6975P-C | 0.429169 | Fail, 16/100-byte incompressible |
+| 2 / sample 2 | EPYC 9V74 | 0.518222 | Pass, less than 5% relative margin |
+| 2 / sample 3 | EPYC 9V74 | 0.522466 | Pass, less than 5% relative margin |
+| 2 / sample 4 | EPYC 7763 | 0.547622 | Pass |
+
+Both full jobs passed the proofs, audit, kernel replay, deterministic emission,
+linked-byte comparison, native differential/ABI/memory tests and CRC checks.
+The second full job failed only its block speed gate. The four failed speed
+jobs remain failures; neither the threshold nor any workload was removed.
+The first aligned local full run also failed: lcet10 4 KiB round 1 measured
+0.497377 initially and 0.492452 on retry. A separate asyoulik 4 KiB initial
+0.497911 passed its retry at 0.530118. These are not green local measurements.
+
+### Diagnosis and next candidate (not shipped)
+
+Alignment fixes entry placement, not a universal throughput bound. Identical
+native bytes on four 9V74 instances produced per-job minima from 0.508936 to
+0.551467. We have not isolated this runner variation to a particular CPU event;
+hardware counters were unavailable locally. Calling it solely branch prediction,
+frequency scaling, or alignment would exceed the evidence.
+
+The Intel failures are systematic on the short cases. For example, sample 3
+on 6975P-C measured about 12.13 ns per 16-byte decode versus snap's 5.16 ns.
+The benchmark includes context initialization and a native ABI call; that fixed
+work is material at this scale. Local experiments changing short-literal dispatch,
+removing completed-tag zero writes, using zeroing XORs, or adding a single-literal
+fast prefix did not improve the measured text/short-case minima. None is shipped.
+
+A diagnostic keeping the assembly identical and initializing only context words
+10 through 13 measured these ratios on the local 8945HS:
+
+| Case | Full context initialization, two rounds | Partial initialization, two rounds |
+| --- | --- | --- |
+| Incompressible 16 bytes | 0.593844 / 0.608124 | 0.713071 / 0.779762 |
+| Incompressible 100 bytes | 0.671865 / 0.668766 | 0.736410 / 0.728014 |
+| Alice 4 KiB | 0.596683 / 0.597803 | 0.609863 / 0.606132 |
+| Alice 64 KiB | 0.612142 / 0.624168 | 0.646791 / 0.641520 |
+
+Recommendation: evaluate this as a separate **real FFI boundary optimization**,
+then repeat the CPU matrix before considering a lower gate. The native theorem
+quantifies over arbitrary 256-byte contexts and does not require zero unused
+words, so its native memory/result/SysV contract need not change. However, the
+Rust `MaybeUninit` representation, raw-pointer accesses, initialized result
+reads, full live/disjoint context span and every failure path require explicit
+FFI review and tests. The diagnostic is not a completed Rust correctness proof,
+is not measured on the CI Intel hosts, and does not establish the missing 9V74
+margin. Optimizing only the benchmark while leaving production initialization
+unchanged would not be acceptable. No diagnostic code is in the release.
 
 ## Short-offset optimization
 
