@@ -117,8 +117,10 @@ new proofs in the same mandatory CI job.
 
 Revision `b6beece` passed every correctness, audit, kernel and native CI check,
 but the first Alice 4 KiB round failed the unchanged speed gate on AMD EPYC
-9V74: 0.465 initially and 0.468 on its single retry. The other 65 class/round
-conditions passed. The [failed run](https://github.com/NyxFoundation/snappy-asm/actions/runs/52837819944)
+9V74: 0.465 initially and 0.468 on its single retry. Its second Alice 4 KiB
+round also initially failed at 0.462, then passed its retry at 0.531; the
+remaining 64 class/round conditions passed without a retry.
+The [failed run](https://github.com/NyxFoundation/snappy-asm/actions/runs/52837819944)
 is retained as evidence; its local green measurements did not establish CI
 acceptance.
 
@@ -131,6 +133,29 @@ full varied-corpus gate. The full follow-up local run passed all 66 conditions, 
 of 0.553; its figures are in the table above. CI acceptance is reported in
 the PR after publication. The exact error-output and all-input theorem
 contracts remain unchanged.
+
+## Entry alignment
+
+The emitter places `.p2align 6` immediately before each of the five public
+function labels. No Program, instruction, table byte, proof, or benchmark
+input changes from reviewed revision `f6c139ab86eab559cd367b1e1ea2e1f575f23356`.
+Padding belongs outside the function. The all-layout machine theorems still
+apply; no alignment assumption is added to their preconditions.
+
+`tests/x86-64/check_alignment.py` removes exactly that one directive and
+compares each source file byte for byte with the reviewed revision. It then
+links both versions with GCC and Clang as PIE and shared libraries, after
+0/1/17/63 bytes of preceding code. Every function and table symbol must have
+identical contents and size, and each new entry must be divisible by 64 both
+in the ELF and when the shared library is loaded. Missing alignment and
+changed-byte negative controls must fail.
+
+CI runs the unchanged 66 class/round conditions on four additional independent
+Ubuntu 24.04 runners, recording the CPU model and every initial/retry sample.
+These runner labels do not select a CPU model. Report the observed per-model
+minima, including failed initial attempts, rather than inferring an AMD or
+Intel model from the runner label. The earlier successful `f6c139a` CI run
+used AMD EPYC 7763, not 9V74, and had a minimum ratio of 0.516.
 
 ## Short-offset optimization
 

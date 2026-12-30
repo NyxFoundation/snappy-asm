@@ -9,14 +9,14 @@ open SnappyAsm.X64.Frame
 def emitFunction (name : String) (program : Program) : String :=
   String.intercalate "\n"
     [".text", s!".globl {name}", s!".type {name}, @function",
-     Kraken.X64.toATT program, s!".size {name}, .-{name}",
+     ".p2align 6", Kraken.X64.toATT program, s!".size {name}, .-{name}",
      ".section .note.GNU-stack,\"\",@progbits"] ++ "\n"
 
 def emitCrc : String :=
   String.intercalate "\n"
     [".text", s!".globl {Crc.symbol}", s!".type {Crc.symbol}, @function",
      s!".globl {Crc.tableSymbol}", s!".hidden {Crc.tableSymbol}",
-     s!".type {Crc.tableSymbol}, @object", Kraken.X64.toATT Crc.program,
+     s!".type {Crc.tableSymbol}, @object", ".p2align 6", Kraken.X64.toATT Crc.program,
      s!".size {Crc.symbol}, {Crc.tableSymbol}-{Crc.symbol}",
      s!".size {Crc.tableSymbol}, {SnappyAsm.Spec.crcTableBytes.length}",
      ".section .note.GNU-stack,\"\",@progbits"] ++ "\n"
