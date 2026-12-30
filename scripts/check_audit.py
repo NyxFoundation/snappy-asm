@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from check_contracts import check_contracts, check_orphan
+
 ROOT = Path(__file__).resolve().parents[1]
 MUTATIONS = {
     "private-axiom": "private axiom auditHole : False",
@@ -15,7 +17,29 @@ MUTATIONS = {
 }
 
 
+def check_inventory(paths):
+    entrypoints = {"EmitMain.lean", "OracleMain.lean", "scripts/Audit.lean"}
+    for path in paths:
+        assert path in entrypoints or path.startswith(("lean/", "asm/x86-64/")), (
+            f"Unclassified Lean source: {path}; add an audited module or a CI entrypoint")
+
+
+def check_sources():
+    paths = subprocess.check_output(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.lean"],
+        cwd=ROOT, text=True).split("\0")
+    check_inventory(path for path in paths if path)
+    try:
+        check_inventory(["Unclassified.lean"])
+    except AssertionError as error:
+        assert "Unclassified Lean source" in str(error)
+    else:
+        raise AssertionError("source inventory accepted an unclassified Lean file")
+    print("Source inventory rejected an unclassified Lean file")
+
+
 def main() -> None:
+    check_sources()
     source = (ROOT / "scripts/Audit.lean").read_text()
     marker = "\nopen Lean in\nrun_cmd do\n"
     assert source.count(marker) == 1
@@ -33,6 +57,8 @@ def main() -> None:
                 rejected = rejected or "New Snappy axiom" in output
             assert result.returncode != 0 and rejected and "auditHole" in output, output
             print(f"Audit rejected {name}")
+    check_contracts()
+    check_orphan()
 
 
 if __name__ == "__main__":

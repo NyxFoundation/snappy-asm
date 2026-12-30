@@ -26,8 +26,8 @@ uint64_t nyx_snappy_v1_masked_crc32c(nyx_snappy_context *ctx);
 
 #ifdef __cplusplus
 }
-static_assert(sizeof(nyx_snappy_context) == 256);
-static_assert(alignof(nyx_snappy_context) == 8);
+static_assert(sizeof(nyx_snappy_context) == 256, "context size");
+static_assert(alignof(nyx_snappy_context) == 8, "context alignment");
 #else
 _Static_assert(sizeof(nyx_snappy_context) == 256, "context size");
 _Static_assert(_Alignof(nyx_snappy_context) == 8, "context alignment");

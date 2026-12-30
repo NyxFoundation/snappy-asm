@@ -9,6 +9,8 @@ import resource
 import subprocess
 import tempfile
 
+from crc_vectors import KNOWN, masked
+
 ROOT = Path(__file__).resolve().parents[2]
 ASM = ROOT / "asm/x86-64/generated"
 TEST = ROOT / "tests/x86-64"
@@ -24,7 +26,7 @@ def compile_native(cc, assembly, output, shared=False):
 
 def corpus():
     rng = random.Random(0x534E41505059)
-    values = [b"", b"123456789", *(bytes([x]) for x in range(256))]
+    values = [*(data for data, _ in KNOWN), *(bytes([x]) for x in range(256))]
     lengths = [2, 3, 7, 8, 15, 16, 31, 32, 63, 64, 127, 128, 255, 256,
                1023, 1024, 4095, 4096, 32768, 65535, 65536]
     for length in lengths:
@@ -47,7 +49,7 @@ def differential(library):
     values = corpus()
     lean = oracle(ROOT / ".lake/build/bin/oracle", values)
     snap = oracle(ROOT / "tests/oracle/target/release/snappy-reference-oracle", values[1:])
-    assert lean[0] == 0xa282ead8
+    assert lean[:len(KNOWN)] == [masked(raw) for _, raw in KNOWN], "known CRC-32C answers"
     assert lean[1:] == snap, "Lean specification disagrees with snap 1.1.2 CRCs"
     lib = ctypes.CDLL(str(library))
     ctx_type = ctypes.c_uint64 * 32

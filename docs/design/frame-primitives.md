@@ -63,10 +63,18 @@ becomes owned stack memory as prescribed by `SysV.Ret`.
 Assumptions are valid `WellFormedLayout` for the concrete `Program`, the
 specified memory ownership, and SysV call state. The standard logical axioms
 `propext`, `Quot.sound` and `Classical.choice` are the only permitted proof
-dependencies. The audit examines all imported `SnappyAsm` declarations,
+dependencies. The audit examines every library `SnappyAsm` declaration,
 including private definitions/instances, and rejects new axioms and admissions.
+CI rejects library Lean files absent from the imported environment and Lean
+sources outside the library roots or the explicit emitter/oracle/audit
+entrypoints. The audit independently states the three complete public machine
+contracts, so deleting a theorem or adding an impossible assumption fails.
 Arithmetic uses kernel-checked lemmas; no native-evaluation proof axioms are
-accepted. Five negative controls test the audit itself.
+accepted. Thirteen negative controls cover five admission/axiom forms, deletion
+and weakening of all three final theorems, an unimported module, and an
+unclassified source file. Mutated modules compile successfully in isolated
+artifact overlays before the audit must reject them; the original cache is
+never overwritten.
 
 Kraken models the integer callee-saved registers, stack and DF; its SysV model
 does not cover MXCSR or x87 control words. Hardware probes check those as well
@@ -86,13 +94,18 @@ CI builds every final theorem, audits declarations and negative controls,
 checks pins and generated artifacts, and assembles/tests with both GCC and
 Clang. Each compiler runs all 16,777,216 u24 values in both directions,
 10,192 full-u64 boundary/random writer cases, 78 guard-page/ABI cases, and
-1,342 CRC comparisons against executable Lean. The 1,341 nonempty CRC inputs
+1,347 CRC comparisons against executable Lean. The 1,346 nonempty CRC inputs
 also match the checksum extracted from `snap` 1.1.2's actual frame encoder.
-Empty CRC has an explicit known-answer check. The corpus includes 65,536-byte
+Explicit known answers include empty input, `123456789`, and all five
+[RFC 3720 B.4 vectors](https://www.rfc-editor.org/rfc/rfc3720#appendix-B.4),
+including the 48-byte iSCSI PDU. The corpus includes 65,536-byte
 blocks, all single bytes, deterministic random data, zeroes and `0xff` data.
 Eight native mutations must fail (read/write overrun, overflow, polynomial,
 mask, CRC overread, context and callee-saved clobber). Guard pages surround
 context and buffers at both ends; CRC input is read-only.
+The public header is compiled strictly as C11 and C++11/14/17/20 with both
+compilers. CI actions are pinned to commit SHAs and Rust to 1.97.1; repository
+branch-protection settings are unchanged.
 
 The trusted base remains Lean's kernel, Kraken's ISA/memory/layout model,
 the protocol specification, printer, assembler/linker, loader and hardware.
@@ -102,12 +115,28 @@ security or performance claim is made.
 
 ## Provenance and integration boundary
 
-Architecture follows only NyxFoundation/goldilocks-asm at
-`bc925c1a35a77a0c6babf1a7dde0df4e81d3f900`. Generic machine-step/ownership
-helpers and the ABI probe were adapted from NyxFoundation/p2p-asm work at
-`377ebb03a302ef91289a1075ccac13d18e0af80b`; the initial u24 development was
-saved locally as `de01373` before moving to this repository. No bitminetech
-asm-snappy source or proof is used. New CRC programs and proofs are Nyx work.
+Architecture follows only NyxFoundation/goldilocks-asm at public commit
+[`bc925c1a35a77a0c6babf1a7dde0df4e81d3f900`](https://github.com/NyxFoundation/goldilocks-asm/tree/bc925c1a35a77a0c6babf1a7dde0df4e81d3f900).
+The following files are copied from that commit, with namespace/import paths
+renamed from `GoldilocksAsm` to `SnappyAsm.X64`:
+
+| Source under `GoldilocksAsm/` | Destination under `asm/x86-64/SnappyAsm/X64/` | Other change |
+| --- | --- | --- |
+| `Common/Program.lean` | `Common/Program.lean` | None |
+| `Common/Machine/Steps.lean` | `Common/Machine/Steps.lean` | Expose `jcc_step` for composition |
+| `Common/Machine/Qwords.lean` | `Common/Machine/Qwords.lean` | None |
+| `Common/Machine/StatusFlags.lean` | `Common/Machine/StatusFlags.lean` | None |
+
+The intermediate source was NyxFoundation/p2p-asm at public commit
+[`377ebb03a302ef91289a1075ccac13d18e0af80b`](https://github.com/NyxFoundation/p2p-asm/tree/377ebb03a302ef91289a1075ccac13d18e0af80b).
+The additional `Common/Machine/Bytes.lean`, `Common/Machine/Arithmetic.lean`
+and `Common/Machine/Bits.lean` were adapted from its corresponding common
+helpers. `Common/Context.lean` extracts `writeResults` from
+`asm/x86-64/Libp2pAsm/X64/Varint/Return.lean`. `tests/x86-64/abi.s` adapts
+`tests/x86-64/varint_abi.s` (the probe now accepts a function pointer).
+Both source repositories use MIT with Nyx Foundation copyright. New u24 and
+CRC programs/proofs were developed for this delivery. No bitminetech
+asm-snappy source or proof is used.
 
 No Verity receive path or p2p-asm/codec-asm dependency is changed by this unit.
 Rust remains responsible for async I/O, allocations and limits. Verity's

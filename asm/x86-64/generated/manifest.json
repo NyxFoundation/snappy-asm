@@ -2,5 +2,5 @@
   "asm/x86-64/generated/masked-crc32c.s": "ff61d94865ababec44c7c4edeffb909d07a0bb87d8135014eb5dd2748ec3385b",
   "asm/x86-64/generated/read-u24.s": "2dc2b01d6846c487419491fc05a04ef2c9fd913ea591c9158b3e8d9fc78cc788",
   "asm/x86-64/generated/write-u24.s": "1d5cd2b829e3903fbf90dc42f356b9537aaba14b51d501b39bd52725809a4a0e",
-  "include/nyx_snappy.h": "ff5b23ba9043d58e006fd16749209e37730ae36e491a36e67daddce277e93b82"
+  "include/nyx_snappy.h": "dcbc2c9fb136bb16149e7177a7280865341b1baeb5c9e134635555a42496db5a"
 }
