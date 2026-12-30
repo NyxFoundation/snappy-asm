@@ -1,4 +1,5 @@
 import SnappyAsm
+import SnappyAsm.X64
 import Lean.Util.CollectAxioms
 
 open Lean in

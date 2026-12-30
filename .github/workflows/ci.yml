@@ -29,3 +29,12 @@ jobs:
         run: |
           lake env lean scripts/Audit.lean
           python3 scripts/check_audit.py
+      - name: Reproduce released assembly twice and verify hashes
+        run: python3 scripts/check_generated.py
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build independent snap reference
+        run: cargo build --locked --release --manifest-path tests/oracle/Cargo.toml
+      - name: GCC native refinement checks and negative controls
+        run: python3 tests/x86-64/check.py --cc gcc
+      - name: Clang native refinement checks and negative controls
+        run: python3 tests/x86-64/check.py --cc clang

@@ -11,6 +11,7 @@ MUTATIONS = {
     "private-theorem": "private theorem auditHole : False := by sorry",
     "definition": "def auditHole : False := by sorry",
     "instance": "instance auditHole : Inhabited False := ⟨by sorry⟩",
+    "native-evaluation": "theorem auditHole : (1 : Nat) = 1 := by native_decide",
 }
 
 
@@ -27,7 +28,10 @@ def main() -> None:
                                     capture_output=True, text=True, check=False)
             output = result.stdout + result.stderr
             expected = "New Snappy axiom" if name == "private-axiom" else "Unexpected axiom in"
-            assert result.returncode != 0 and expected in output and "auditHole" in output, output
+            rejected = expected in output
+            if name == "native-evaluation":
+                rejected = rejected or "New Snappy axiom" in output
+            assert result.returncode != 0 and rejected and "auditHole" in output, output
             print(f"Audit rejected {name}")
 
 
