@@ -12,7 +12,7 @@ extern "C" {
 #endif
 
 /* All calls require a disjoint 256-byte context and valid buffers.
- * See docs/design/frame-primitives.md for the complete ownership contract. */
+ * See docs/design/frame-primitives.md and block-decompression.md for contracts. */
 typedef struct { uint64_t words[32]; } nyx_snappy_context;
 
 /* in: [10] three-byte pointer; out: [10]=0, [11]=value, [12]=3; return 0 */
@@ -23,6 +23,18 @@ uint64_t nyx_snappy_v1_write_u24_le(nyx_snappy_context *ctx);
 /* in: [10] input pointer, [11] length; out: 0/masked-crc/length; return 0
  * A zero length allows a null input pointer. */
 uint64_t nyx_snappy_v1_masked_crc32c(nyx_snappy_context *ctx);
+
+/* in: [10] input pointer, [11] compressed byte length
+ * out: success 0/declared-u32-length/header-bytes; malformed 1/0/0.
+ * Reads at most five bytes. Check the returned length before allocating. */
+uint64_t nyx_snappy_v1_block_length(nyx_snappy_context *ctx);
+/* in: [10] input pointer, [11] compressed byte length,
+ *     [12] output pointer, [13] output capacity
+ * out: [10] status (0 success, 1 malformed, 2 insufficient capacity),
+ *      [11] completed output bytes, [12] input length on success, zero on error.
+ * Input, output, and context must be disjoint. Null buffers require zero length.
+ * Every unused output byte is preserved. Discard all output on any error. */
+uint64_t nyx_snappy_v1_decompress_block(nyx_snappy_context *ctx);
 
 #ifdef __cplusplus
 }

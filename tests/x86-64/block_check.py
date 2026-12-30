@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Compare the released raw decoder with Lean, snap, Google and an exact-prefix model."""
+
+import argparse
+import ctypes
+from pathlib import Path
+import random
+import resource
+import subprocess
+import tempfile
+
+from block_cases import cases, varint
+from block_model import reference, header
+
+ROOT = Path(__file__).resolve().parents[2]
+TEST = ROOT / "tests/x86-64"
+ASM = ROOT / "asm/x86-64/generated"
+CONTEXT = ctypes.c_uint64 * 32
+
+
+def compile_native(cc, assembly, output, shared=False):
+    flags = ["-shared", "-fPIC"] if shared else []
+    sources = [] if shared else [str(TEST / "block_native.c")]
+    subprocess.run([cc, "-O2", "-Wall", "-Wextra", "-Werror", *flags,
+                    "-I", str(ROOT / "include"), *sources, str(TEST / "abi.s"),
+                    *map(str, assembly), "-o", str(output)], check=True)
+
+
+def check(lib, data, cap):
+    expected, output, consumed = reference(data, cap)
+    source = ctypes.create_string_buffer(b"\x55" + data + b"INPUT-GUARD")
+    dest = ctypes.create_string_buffer(b"\x66" + bytes([0xaa]) * cap + b"OUTPUT-GUARD")
+    words = [0x100000000 + i for i in range(32)]
+    words[10:14] = [ctypes.addressof(source) + 1, len(data), ctypes.addressof(dest) + 1, cap]
+    ctx = CONTEXT(*words)
+    status = lib.nyx_snappy_test_abi(ctx, lib.nyx_snappy_v1_decompress_block)
+    assert (status, ctx[10], ctx[11], ctx[12]) == (expected, expected, len(output), consumed), (data.hex(), cap)
+    assert dest.raw == b"\x66" + output + bytes([0xaa]) * (cap - len(output)) + b"OUTPUT-GUARD\0"
+    assert source.raw == b"\x55" + data + b"INPUT-GUARD\0"
+    assert all(ctx[i] == words[i] for i in range(32) if i not in (10, 11, 12))
+    ctx = CONTEXT(*words)
+    expected_header = header(data)
+    assert lib.nyx_snappy_test_abi(ctx, lib.nyx_snappy_v1_block_length) == expected_header[0]
+    assert tuple(ctx[10:13]) == expected_header
+    assert all(ctx[i] == words[i] for i in range(32) if i not in (10, 11, 12))
+    assert source.raw == b"\x55" + data + b"INPUT-GUARD\0"
+
+
+def corpus():
+    samples = [(data, cap) for _, cap, data in cases]
+    for offset in range(1, 130):
+        prefix = bytes(i % 251 for i in range(offset))
+        literal = bytes([(offset - 1) << 2]) if offset <= 60 else bytes([240, offset - 1])
+        for count in range(1, 65):
+            for kind, width in [(2, 2), (3, 4)]:
+                data = varint(offset + count) + literal + prefix + bytes([((count - 1) << 2) | kind])
+                data += offset.to_bytes(width, "little")
+                samples.extend([(data, offset + count + 7), (data + b"\x00", offset + count + 7)])
+    rng = random.Random(0x534e41505059)
+    samples.extend((rng.randbytes(rng.randrange(0, 100)), 256) for _ in range(20000))
+    for _ in range(20000):
+        _, cap, data = rng.choice(cases[:-1])
+        changed = bytearray(data)
+        if changed:
+            changed[rng.randrange(len(changed))] = rng.randrange(256)
+        samples.append((bytes(changed), min(cap, 256)))
+    return samples
+
+
+def lean_differential(samples):
+    selected = [item for item in samples[::31] if len(item[0]) < 256]
+    selected += [(data, cap) for _, cap, data in cases if len(data) < 256]
+    payload = "".join(" ".join(map(str, [cap, *data])) + "\n" for data, cap in selected)
+    process = subprocess.run([str(ROOT / ".lake/build/bin/oracle"), "--block"], input=payload,
+                             capture_output=True, text=True, check=True, timeout=180)
+    lines = process.stdout.splitlines()
+    assert len(lines) == len(selected)
+    for (data, cap), line in zip(selected, lines):
+        status, size, consumed, *out = map(int, line.split())
+        expected = reference(data, cap)
+        assert (status, bytes(out), consumed) == expected, (data.hex(), cap, line)
+        assert size == len(out)
+    print(f"Lean/model differential: {len(selected)} exact rejection-prefix and success results")
+    payload = "".join(" ".join(map(str, data)) + "\n" for data, _ in selected)
+    process = subprocess.run([str(ROOT / ".lake/build/bin/oracle"), "--length"], input=payload,
+                             capture_output=True, text=True, check=True, timeout=180)
+    lengths = [tuple(map(int, line.split())) for line in process.stdout.splitlines()]
+    assert lengths == [header(data) for data, _ in selected]
+    print(f"Lean/model length query: {len(selected)} exact value/header-consumption results")
+
+
+def snap_differential(samples):
+    payload = "".join(" ".join(map(str, [cap, *data])) + "\n" for data, cap in samples)
+    process = subprocess.run([str(ROOT / "tests/oracle/target/release/snappy-reference-oracle"), "--block"],
+                             input=payload, capture_output=True, text=True, check=True, timeout=180)
+    lines = process.stdout.splitlines()
+    assert len(lines) == len(samples)
+    for (data, cap), line in zip(samples, lines):
+        header_ok, length, success, *out = map(int, line.split())
+        ours_header = header(data)
+        # snap's length query treats empty input as zero; the agreed API rejects it.
+        assert (header_ok, length) == ((1, 0) if not data else (int(ours_header[0] == 0), ours_header[1]))
+        expected, output, _ = reference(data, cap)
+        assert bool(success) == (expected == 0), (data.hex(), cap, line)
+        if success:
+            assert bytes(out) == output
+    print(f"snap 1.1.2 differential: {len(samples)} acceptance/decoded-output cases")
+
+
+def google_differential(path, samples):
+    lib = ctypes.CDLL(str(path))
+    lib.snappy_uncompressed_length.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+    lib.snappy_uncompress.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p,
+                                     ctypes.POINTER(ctypes.c_size_t)]
+    for data, cap in samples:
+        length = ctypes.c_size_t()
+        result = lib.snappy_uncompressed_length(data, len(data), ctypes.byref(length))
+        expected_header = header(data)
+        assert (result == 0) == (expected_header[0] == 0), data.hex()
+        if result == 0:
+            assert length.value == expected_header[1]
+        destination = ctypes.create_string_buffer(cap)
+        size = ctypes.c_size_t(cap)
+        result = lib.snappy_uncompress(data, len(data), destination, ctypes.byref(size))
+        expected, output, _ = reference(data, cap)
+        assert (result == 0) == (expected == 0), (data.hex(), cap)
+        if result == 0:
+            assert destination.raw[:size.value] == output
+    print(f"google/snappy differential: {len(samples)} acceptance/decoded-output cases")
+
+
+def mutations(cc, assembly, directory):
+    changes = [
+        ("block-length", "$15", "$16", "header-overflow"),
+        ("decompress-block", "movq %rax, (%r8)", "movq %rax, 1(%r8)", "copy-overrun"),
+        ("decompress-block", ".Lsnappy_block_copy_ready:\n", ".Lsnappy_block_copy_ready:\nmovb $0, (%r8)\n", "error-write"),
+        ("decompress-block", "\nret\n", "\nmovq $0, %rbx\nret\n", "block-callee-clobber"),
+        ("decompress-block", "\nret\n", "\nmovq $0, 8(%rdi)\nret\n", "block-context-clobber"),
+    ]
+    for entry, old, new, label in changes:
+        source = ASM / f"{entry}.s"
+        text = source.read_text()
+        assert old in text, (label, old)
+        changed = directory / f"{label}.s"
+        changed.write_text(text.replace(old, new, 1))
+        files = [changed if path == source else path for path in assembly]
+        binary = directory / label
+        compile_native(cc, files, binary)
+        result = subprocess.run([str(binary)], capture_output=True, timeout=30)
+        assert result.returncode in (-6, -11), (label, result.returncode, result.stderr)
+    print(f"Block native negative controls rejected: {len(changes)}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cc", choices=["gcc", "clang"], required=True)
+    parser.add_argument("--google-library", type=Path, required=True)
+    args = parser.parse_args()
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    names = subprocess.check_output([str(ROOT / ".lake/build/bin/emit"), "--list"], text=True).splitlines()
+    assembly = [ASM / f"{name}.s" for name in names]
+    with tempfile.TemporaryDirectory(prefix="snappy-block-") as directory:
+        directory = Path(directory)
+        binary, library = directory / "native", directory / "native.so"
+        compile_native(args.cc, assembly, binary)
+        compile_native(args.cc, assembly, library, shared=True)
+        subprocess.run([str(binary)], check=True, timeout=180)
+        lib = ctypes.CDLL(str(library))
+        lib.nyx_snappy_test_abi.argtypes = [ctypes.POINTER(ctypes.c_uint64), ctypes.c_void_p]
+        lib.nyx_snappy_test_abi.restype = ctypes.c_uint64
+        samples = corpus()
+        for data, cap in samples:
+            check(lib, data, cap)
+        print(f"Block native: {len(samples)} exact-prefix, context, input and canary cases for both entries")
+        lean_differential(samples)
+        snap_differential(samples)
+        google_differential(args.google_library, samples)
+        mutations(args.cc, assembly, directory)
+
+
+if __name__ == "__main__":
+    main()

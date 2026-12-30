@@ -76,7 +76,26 @@ address remains a documented trust boundary, checked on GCC/Clang PIE and
 shared libraries. The pinned local comparison passed both rounds at 0.75 and
 0.73 times the software reference (3.1–3.2 GB/s versus 4.2–4.3 GB/s); see
 [measurement and reproduction](crc-performance.md). CI enforces the same
-relative gate. Consumer integration and block decompression remain later units.
+relative gate. Consumer integration remains a later unit.
+
+Unit 2's [approved raw block contract](block-decompression.md) includes a
+length-only entry for cap checking before allocation, all four tag forms,
+exact full-block acceptance and an explicit completed-prefix rejection policy.
+Its benchmark uses alternating 400-pair measurements and requires at least
+half of pinned snap's throughput on each representative 64 KiB class. The
+caller must discard all error output; the safe Rust adapter must not return it.
+The owner allows measured word-copy writeahead only with documented before/after
+timings and a matching error-contract update, preserving the declared-length
+boundary and every successful-output guarantee.
+
+Unit 2 now delivers both `block-length` and `decompress-block`, with the full
+all-input machine proofs composed from stages 2a–2c in a single stacked PR.
+The native implementation uses bounded 64-/8-byte literals, ordinary word
+backreferences, a proved periodic expansion for offsets 2–7, and a repeated-byte
+word fill for offset 1. The original exact completed-prefix rejection policy
+is retained. Independent raw references, native guard/ABI tests and the two
+public contract certificates are mandatory CI checks. Complete framing and
+consumer integration remain subsequent units.
 
 ## Verification contract for every delivery
 
