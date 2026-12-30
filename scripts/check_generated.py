@@ -25,6 +25,25 @@ def inventory_controls(expected: set[str]) -> None:
         raise AssertionError("release inventory mutation survived")
 
 
+def assembly_paths(paths) -> set[str]:
+    return {path for path in paths if Path(path).suffix.lower() in {".s", ".asm"}}
+
+
+def check_assembly_sources(expected: set[str]) -> None:
+    allowed = {f"asm/x86-64/generated/{name}" for name in expected} | {"tests/x86-64/abi.s"}
+    paths = subprocess.check_output(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+        cwd=ROOT, text=True).split("\0")
+    actual = assembly_paths(paths)
+    assert actual == allowed, f"unregistered assembly sources: {actual ^ allowed}"
+    for extra in ("asm/x86-64/generated/evil.S", "asm/x86-64/hand/evil.s", "evil.asm"):
+        try:
+            check_inventory(allowed, assembly_paths(paths + [extra]))
+        except AssertionError:
+            continue
+        raise AssertionError(f"assembly-source mutation survived: {extra}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="update release artifacts")
@@ -47,6 +66,7 @@ def main() -> None:
     expected = {f"{name}.s" for name in names}
     check_inventory(expected, {path.name for path in GENERATED.glob("*.s")})
     inventory_controls(expected)
+    check_assembly_sources(expected)
     manifest["include/nyx_snappy.h"] = hashlib.sha256(
         (ROOT / "include/nyx_snappy.h").read_bytes()).hexdigest()
     encoded = json.dumps(manifest, indent=2, sort_keys=True) + "\n"

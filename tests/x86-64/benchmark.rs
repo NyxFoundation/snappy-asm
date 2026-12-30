@@ -13,17 +13,31 @@ fn native(bytes: &[u8]) -> u32 {
     context[11] as u32
 }
 
-fn measure(data: &[u8], call: fn(&[u8]) -> u32) -> Vec<f64> {
+fn sample(data: &[u8], call: fn(&[u8]) -> u32) -> f64 {
     let call = black_box(call);
-    (0..7)
-        .map(|_| {
-            let start = Instant::now();
-            for chunk in data.chunks(65_536) {
-                black_box(call(black_box(chunk)));
-            }
-            start.elapsed().as_secs_f64()
-        })
-        .collect()
+    let start = Instant::now();
+    for chunk in data.chunks(65_536) {
+        black_box(call(black_box(chunk)));
+    }
+    start.elapsed().as_secs_f64()
+}
+
+fn measure(data: &[u8], round: usize) -> (Vec<f64>, Vec<f64>) {
+    let mut ours = Vec::with_capacity(400);
+    let mut snap = Vec::with_capacity(400);
+    for trial in 0..408 {
+        let (native_time, snap_time) = if (trial + round) % 2 == 0 {
+            (sample(data, native), sample(data, reference::software))
+        } else {
+            let snap_time = sample(data, reference::software);
+            (sample(data, native), snap_time)
+        };
+        if trial >= 8 {
+            ours.push(native_time);
+            snap.push(snap_time);
+        }
+    }
+    (ours, snap)
 }
 
 fn speed(bytes: usize, seconds: &[f64]) -> f64 {
@@ -47,12 +61,7 @@ fn main() {
         assert_eq!(native(chunk), reference::software(chunk));
     }
     for round in 0..2 {
-        let (ours, snap) = if round == 0 {
-            (measure(&data, native), measure(&data, reference::software))
-        } else {
-            let snap = measure(&data, reference::software);
-            (measure(&data, native), snap)
-        };
+        let (ours, snap) = measure(&data, round);
         let native_mbps = speed(data.len(), &ours);
         let snap_mbps = speed(data.len(), &snap);
         let ratio = native_mbps / snap_mbps;

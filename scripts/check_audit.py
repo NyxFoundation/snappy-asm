@@ -7,6 +7,7 @@ import tempfile
 
 from check_contracts import check_contracts, check_orphan
 from check_witnesses import check_witnesses
+from check_exports import check_exports
 
 ROOT = Path(__file__).resolve().parents[1]
 MUTATIONS = {
@@ -61,6 +62,7 @@ def main() -> None:
     check_contracts()
     check_orphan()
     check_witnesses()
+    check_exports()
 
 
 if __name__ == "__main__":

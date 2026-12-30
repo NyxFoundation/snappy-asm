@@ -68,7 +68,8 @@ def main():
     print(json.dumps({"cpu": cpu, "platform": platform.platform(), "compiler":
                       subprocess.check_output([args.cc, "--version"], text=True).splitlines()[0],
                       "rustc": subprocess.check_output(["rustc", "+1.97.1", "--version"], text=True).strip(),
-                      "bytes": 10 * 1024 * 1024, "chunk": 65536, "trials": 7}))
+                      "bytes": 10 * 1024 * 1024, "chunk": 65536, "trials": 400, "warmup_pairs": 8,
+                      "sampling": "interleaved pairs with reversed order"}))
     print(result, end="")
     rounds = [json.loads(line) for line in result.splitlines()]
     assert len(rounds) == 2 and all(r["ratio"] >= args.require_ratio for r in rounds), "CRC speed gate"

@@ -60,8 +60,9 @@ baseline measured about 142–146 MB/s on a Ryzen 9 8945HS. Integration requires
 at least half the throughput of pinned `snap` 1.1.2's CPU-independent slice-16
 CRC on the same host, buffers, call sizes and measurement procedure; its
 review baseline was approximately 6,000 MB/s, giving a target of 3,000 MB/s.
-Report CPU/compiler versions, 64 KiB calls over 10 MiB, seven repetitions,
-the fastest run and dispersion, and repeat the comparison. Keep hardware-CRC
+Report CPU/compiler versions, 64 KiB calls over 10 MiB, 400 measured alternating
+pairs after eight warmup pairs, the fastest runs and dispersion, and repeat
+with the starting order reversed. Keep hardware-CRC
 dispatch disabled for the reference. If the target is missed, report the
 measurement and cause to the owner before accepting the unit or integrating.
 Prove table entries from the bitwise specification or check their calculation
@@ -93,7 +94,12 @@ class. The audit independently spells out each released Program's complete
 final theorem type and rejects its deletion or weakening. Apply every final
 theorem to a concrete satisfying state and reject empty shared ownership/call
 or frame predicates. The expected released assembly inventory comes from the
-same source entrypoint registry used by the emitter. Every library Lean
+same source entrypoint registry used by the emitter, which must equal the
+ordered list of independently typed certificates for those exact Programs.
+Reject unregistered assembly sources anywhere in the repository. Recheck all
+owned modules and audit applications with `leanchecker`, including a negative
+control that inserts a false theorem while kernel checking is disabled.
+Every library Lean
 source must occur in the imported environment; the source inventory permits
 only the separately built emitter, oracle and audit as non-library entrypoints.
 Build all final theorem modules in CI. No threshold or exclusion is
@@ -125,7 +131,10 @@ during this work. Reuse protocol facts or compare implementations where useful,
 but never transfer an RV64 test claim into an x86-64 proof claim. A later
 deduplication/migration requires its own compatibility and ownership plan.
 
-Verity `orb-devnet-1` keeps Rust compression for now. The owner selected asm
+Verity `orb-devnet-1` and `pq-devnet-5` will both use the same standalone crate
+and framing adapter. Keep these independent of libp2p versions and
+branch-specific protocol code, so the same integration change can be applied
+to both branches. Both keep Rust compression for now. The owner selected asm
 decompression; using the eventual asm compressor in Verity requires a new
 decision after it exists. Vendor exact audited producer commits and hashes,
 build native assembly without Lean in Cargo, and keep Rust's async I/O,

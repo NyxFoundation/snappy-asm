@@ -1,15 +1,9 @@
 module
 
-import SnappyAsm.X64.Frame.U24.Program
-import SnappyAsm.X64.Frame.Crc.Program
+import SnappyAsm.X64.Exports
 import Kraken.X64.PrintATT
 
 open SnappyAsm.X64.Frame
-
-def entrypoints : List (String × String × Program) :=
-  [("read-u24", U24.readSymbol, U24.readProgram),
-   ("write-u24", U24.writeSymbol, U24.writeProgram),
-   ("masked-crc32c", Crc.symbol, Crc.program)]
 
 /-- Only ELF metadata surrounds the exact Program used by the machine theorem. -/
 def emitFunction (name : String) (program : Program) : String :=
@@ -29,7 +23,7 @@ def emitCrc : String :=
 
 public def main (args : List String) : IO UInt32 := do
   match args with
-  | ["--list"] => IO.println (String.intercalate "\n" (entrypoints.map (·.1))); return 0
+  | ["--list"] => IO.println (String.intercalate "\n" (SnappyAsm.X64.Exports.entries.map (·.1))); return 0
   | ["--crc-table"] =>
     (← IO.getStdout).write ⟨SnappyAsm.Spec.crcTableBytes.toArray⟩
     return 0
@@ -37,7 +31,7 @@ public def main (args : List String) : IO UInt32 := do
     IO.println s!"{Crc.symbol}\n{Crc.tableSymbol}"
     return 0
   | [name] =>
-    match entrypoints.find? (fun e => e.1 == name) with
+    match SnappyAsm.X64.Exports.entries.find? (fun e => e.1 == name) with
     | some (_, symbol, program) =>
       IO.print (if symbol == Crc.symbol then emitCrc else emitFunction symbol program)
       return 0

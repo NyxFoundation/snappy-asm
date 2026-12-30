@@ -150,6 +150,41 @@ int main(int argc, char **argv) {{
 '''
 
 
+def rust_source(names):
+    function, table = names
+    return f'''use std::io::Write;
+unsafe extern "C" {{
+    fn {function}(context: *mut u64) -> u64;
+    static {table}: [u8; 16384];
+}}
+fn main() {{
+    let mut context = [0u64; 32];
+    context[10] = b"123456789".as_ptr() as u64;
+    context[11] = 9;
+    assert_eq!(unsafe {{ {function}(context.as_mut_ptr()) }}, 0);
+    assert_eq!(context[11], {masked(0xE3069283)});
+    if std::env::args().len() > 1 {{
+        unsafe {{ std::ptr::write_volatile(std::ptr::addr_of!({table}).cast_mut().cast::<u8>(), 1) }};
+    }}
+    std::io::stdout().write_all(unsafe {{ &{table} }}).unwrap();
+}}
+'''
+
+
+def check_rust(cc, directory, names, expected):
+    source, binary = directory / "image.rs", directory / f"{cc}-rust-pie"
+    source.write_text(rust_source(names))
+    obj, archive = directory / "crc.o", directory / "libnyx_snappy.a"
+    subprocess.run([cc, "-c", str(ASM), "-o", str(obj)], check=True)
+    subprocess.run(["ar", "crs", str(archive), str(obj)], check=True)
+    subprocess.run(["rustc", "+1.97.1", "--edition=2021", "-O", "-C", "lto=fat",
+                    "-C", "codegen-units=1", "-C", f"linker={cc}", "-L", f"native={directory}",
+                    "-l", "static=nyx_snappy", str(source), "-o", str(binary)], check=True)
+    check_image(binary, names, expected)
+    assert subprocess.check_output([str(binary)]) == expected
+    assert subprocess.run([str(binary), "write"], capture_output=True).returncode == -signal.SIGSEGV
+
+
 def check_compiler(cc, directory, names, expected):
     source = directory / "image.c"
     source.write_text(pie_source(names))
@@ -162,7 +197,8 @@ def check_compiler(cc, directory, names, expected):
     assert subprocess.run([str(pie), "write"], capture_output=True).returncode == -signal.SIGSEGV
     code, table = check_image(shared, names, expected)
     shared_runtime(shared, names[0], code, table, expected)
-    print(f"{cc}: PIE/DSO 16384 bytes, RIP, readonly, no image relocations, runtime and mutations pass")
+    check_rust(cc, directory, names, expected)
+    print(f"{cc}: C PIE/DSO and Rust static PIE (fat LTO), 16384 bytes, RIP, readonly, no image relocations, runtime and mutations pass")
 
 
 def main():

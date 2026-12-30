@@ -90,9 +90,14 @@ sources outside the library roots or the explicit emitter/oracle/audit
 entrypoints. The audit independently states the three complete public machine
 contracts, so deleting a theorem or adding an impossible assumption fails.
 Arithmetic uses kernel-checked lemmas; no native-evaluation proof axioms are
-accepted. Fifteen negative controls cover five admission/axiom forms, deletion
+accepted. Seventeen negative controls cover five admission/axiom forms, deletion
 and weakening of all three final theorems, an unimported module, an
-unclassified source file, and empty SysV call and caller-frame predicates.
+unclassified source file, empty SysV call and caller-frame predicates, an
+uncertified emitter entry, and a false theorem inserted with kernel checking
+disabled. `Exports.entries` is definitionally equal to the ordered list of
+certified names and Programs. Each certificate applies the corresponding
+final theorem to an independently spelled full contract parameterized by that
+same Program; adding an unproved entry cannot silently expand the release.
 The audit also applies every final theorem to a concrete constructed machine
 state with nonempty input. This witnesses satisfiable ownership, layout and
 return-cell premises, including the CRC table. The model witness uses a valid
@@ -101,6 +106,17 @@ The empty-predicate controls recompile these constructions against the changed
 definitions, so cached witness proofs cannot hide vacuity. Other mutated
 modules compile successfully in isolated artifact overlays before the audit
 must reject them; the original cache is never overwritten.
+
+CI also runs Lean 4.35.0's `leanchecker` over every current `SnappyAsm` module,
+both executables and the complete audit (including its concrete applications).
+It replays exported and private declarations through the same Lean kernel;
+it is not an independent kernel implementation. Dependencies remain pinned
+and trusted. The negative control first passes the ordinary axiom audit, then
+fails kernel replay. Replay uses one worker thread to bound peak memory, and
+an isolated cache containing only artifacts with current source files excludes
+stale experiments without deleting a developer's build cache.
+The complete positive replay took 27.2 seconds on the shared Ryzen host;
+it runs on every PR in the existing proof job, before native checks.
 
 Kraken models the integer callee-saved registers, stack and DF; its SysV model
 does not cover MXCSR or x87 control words. Hardware probes check those as well
@@ -117,17 +133,22 @@ byte with the committed files and manifest. This detects stale/tampered
 artifacts; it is not a formal proof of the printer or assembler. The expected
 `.s` inventory comes from the emitter's entrypoint registry (`emit --list`),
 not from the generated directory. Missing and extra release files fail.
+The git source inventory also rejects unregistered `.s`, `.S` and `.asm`
+files anywhere in the repository, except the explicit ABI test assembly.
+Five inventory controls cover missing/extra releases and all three hidden
+assembly-source forms.
 
 The table label and data directives are part of that same `Program`. ELF
 metadata marks it hidden and gives it the computed length; RIP-relative LEA
 addresses it without a dynamic relocation. The function symbol ends at the
 table and the table remains in `.text`. `check_table_image.py` extracts all
-16 KiB from both GCC and Clang PIE and shared objects, compares them with
+16 KiB from both GCC and Clang C PIE/shared objects and Rust static-linked PIE
+executables built with fat LTO, compares them with
 `emit --crc-table`, checks section/segment write permissions and absence of
 runtime relocations into or referring to our code/table, and checks the LEA
 address. It repeats byte comparison after loading, exercises the CRC in both
 link modes, requires writes to fault, and rejects a one-byte corruption of
-each of the four linked images. Ordinary runtime startup/libc relocations
+each of the six linked images. Ordinary runtime startup/libc relocations
 outside this image are allowed.
 
 **Trust premise outside Lean:** the assembler/linker/loader install exactly
@@ -187,6 +208,8 @@ helpers. `Common/Context.lean` extracts `writeResults` from
 Both source repositories use MIT with Nyx Foundation copyright. New u24 and
 CRC programs/proofs were developed for this delivery. No bitminetech
 asm-snappy source or proof is used.
+Unused common helper lemmas remain to preserve the documented upstream
+correspondence; none substitutes for a public entrypoint's complete proof.
 
 No Verity receive path or p2p-asm/codec-asm dependency is changed by this unit.
 Rust remains responsible for async I/O, allocations and limits. Verity's
