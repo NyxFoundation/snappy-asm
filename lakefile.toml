@@ -1,0 +1,13 @@
+name = "snappy-asm"
+version = "0.1.0"
+defaultTargets = ["SnappyAsm"]
+
+[[require]]
+name = "Kraken"
+git = "https://github.com/AeneasVerif/kraken"
+rev = "58b530af382b0739e72531ff0a153f284b792873"
+
+[[lean_lib]]
+name = "SnappyAsm"
+srcDir = "lean"
+globs = ["SnappyAsm.*"]

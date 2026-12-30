@@ -1,0 +1,118 @@
+---
+title: Snappy implementation and verification plan
+last_updated: 2026-12-31
+tags:
+  - snappy
+  - kraken
+  - verification
+  - integration
+---
+
+# Snappy implementation and verification plan
+
+## Scope and architecture
+
+Build standalone Snappy primitives, raw block decompression, framing, and
+eventually compression. Initial target: x86-64 Linux GNU, System V AMD64.
+Lean 4.35.0 and Kraken `58b530af382b0739e72531ff0a153f284b792873` are pinned.
+The only design reference is goldilocks-asm at
+`bc925c1a35a77a0c6babf1a7dde0df4e81d3f900`: write an executable specification,
+represent instructions as a Lean `Program`, prove total refinement in Kraken's
+small-step semantics, and print that exact program as deterministic assembly.
+No bitminetech asm-snappy implementation or proof is incorporated.
+
+Use the family name `SnappyAsm`, `lean/SnappyAsm/Spec` for pure specifications,
+`asm/x86-64/SnappyAsm/X64` for programs and machine proofs, `include` for the C
+ABI, `asm/x86-64/generated` for release assembly, and `tests/x86-64` for hardware
+comparisons. Keep the pinned dependency untouched. The existing family context
+is 32 u64 words, passed in RDI; each leaf defines inputs and its three result
+words explicitly. Fixed buffer sizes, span lengths and alias restrictions are
+caller preconditions. Check invalid wire data explicitly within those spans.
+
+## Units, size and confidence
+
+Estimates are planning ranges in engineer-days, including proof debugging and
+native/CI evidence, not completion promises. Split large units further when
+their proof obligations can be independently reviewed.
+
+| Order | Unit and required result | Size | Confidence |
+| --- | --- | --- | --- |
+| 1 | u24 LE read/write and masked CRC-32C, exact bytes/results for all values and finite byte lists, total execution, frame preservation, SysV return | 3–8 days | High; straight-line access and a byte-loop invariant |
+| 2a | Raw Snappy preamble, tags, literal length fields, bounded input/output cursor primitives | 4–8 days | High/moderate; every malformed prefix and integer boundary |
+| 2b | Literal copies and copy-1/copy-2/copy-4, including overlapping backreferences | 6–15 days | Moderate; initialization, overlap, offset and capacity invariants dominate |
+| 2c | Full raw block decoder and exact input/output consumption | 5–12 days | Moderate; compose leaves and prove decreasing fuel plus all rejection paths |
+| 3a | Frame headers, identifier/type handling and checksum validation | 4–8 days | High/moderate after unit 1 and block decoder |
+| 3b | Full framed reader with declared output length, aggregate/per-block limits, and stopping before the next req/resp chunk | 7–15 days | Moderate; protocol contract and stream-boundary proof must be explicit |
+| 4 | Raw/framed compressor after a separate ratio and proof-scope contract | Estimate after design decision | Uncertain; search/hash-table correctness and useful compression are separate obligations |
+
+Unit 1 is necessary regardless of the eventual Rust framing adapter or block
+decoder API. Writing u24 rejects values above `0xffffff`; it never truncates
+silently. CRC specifies reflected Castagnoli polynomial `0x82f63b78`, initial
+state and final XOR `0xffffffff`, Snappy rotate-right 15 plus `0xa282ead8`
+modulo 2^32. Empty input is included. A scalar implementation is sufficient
+for the first proof; no hardware CRC extension is assumed.
+
+## Verification contract for every delivery
+
+For all inputs satisfying explicit memory, layout and ABI preconditions, prove
+termination, exact specification result (including rejection), bounds on every
+read/write, preservation outside declared output/context/stack ownership,
+and the System V return. A validity assumption may cover addressability; it
+must not assume that untrusted compressed bytes decode successfully. Separate
+partial-output-on-error policy from success output and document both.
+
+Audit every `SnappyAsm` declaration, including private definitions and
+instances. Allow only `propext`, `Classical.choice`, and `Quot.sound`; reject
+new axioms and admissions. Negative controls must show the audit detects each
+class. Build all final theorem modules in CI. No threshold or exclusion is
+weakened to admit a new unit.
+
+Emit assembly twice from the proved program, compare both with the committed
+artifact and its SHA-256, then compile with GCC and Clang. Compare native
+results with executable Lean and independent reference implementations; test
+canaries, guard pages, overlap boundaries and ABI preservation. Include
+mutation negative controls. Hardware tests connect the model/printer/toolchain
+to tested processors; they are not a substitute for the all-input proof.
+The trusted base still includes Lean, Kraken's ISA model, assembler/linker,
+loader, and the correctness of the chosen protocol specification. No
+consensus-spec vector suite is added to CI.
+
+## Repository and consumer relationships
+
+`snappy-asm` depends on Kraken, not on p2p-asm or Verity. It owns standalone
+Snappy specifications and x86-64 programs. p2p-asm retains protocol/state-machine
+work and may consume pinned Snappy leaves; avoid a dependency cycle. The Nyx
+machine-step helpers already developed for p2p-asm can be reused with provenance,
+without importing p2p protocol or WOOF dependencies into this library.
+
+codec-asm `60bbd9a3fc2943774c654fd00e481e5b284c2387` already has a raw Snappy
+specification and RV64 code. Its decoder covers literals and backreferences;
+its encoder is literal-only. Those RV64 routines have differential evidence,
+not full machine refinement. Leave that repository and its RV64 users intact
+during this work. Reuse protocol facts or compare implementations where useful,
+but never transfer an RV64 test claim into an x86-64 proof claim. A later
+deduplication/migration requires its own compatibility and ownership plan.
+
+Verity `orb-devnet-1` keeps Rust compression for now. The owner selected asm
+decompression; using the eventual asm compressor in Verity requires a new
+decision after it exists. Vendor exact audited producer commits and hashes,
+build native assembly without Lean in Cargo, and keep Rust's async I/O,
+allocation, resource caps and error mapping explicit. No implementation is
+hidden behind a Rust fallback. Existing test-only Rust oracles may remain
+when their role is documented. Kani proves Rust contracts only; it cannot
+claim to execute native assembly.
+
+The receive path is unchanged until the framing adapter scope is authorized.
+Before replacing it, settle identifier-only empty messages, repeated
+identifiers, skippable/unskippable types, CRC mismatch, 65,536-byte blocks,
+aggregate limits, malformed-block behavior, exact successful consumption and
+failure consumption. The current Verity reader consumes the ten-byte stream
+identifier even for declared length zero. Preserve the next chunk boundary.
+
+## Publication sequence
+
+The owner authorized one initial push to `master` for the skeleton, pinned
+build, plan, CI and audit. Every implementation change thereafter is a PR.
+Each unit supplies source, proofs, audit and native/CI evidence before being
+reported complete. Independent review is assigned separately. Do not merge
+or push directly to shared branches after the bootstrap.
