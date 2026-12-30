@@ -9,13 +9,13 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 2000000
 
 theorem frameSaved_of_body {s t : MachineData}
-    (saved : bodySaved t = bodySaved s) : Frame.saved t = Frame.saved s := by
-  have h := congrArg Frame.saved saved
+    (saved : bodySaved t = bodySaved s) : abiSaved t = abiSaved s := by
+  have h := congrArg abiSaved saved
   exact h
 
 theorem frameSaved_of_length {s t : MachineData}
-    (saved : Length.saved t = Length.saved s) : Frame.saved t = Frame.saved s := by
-  have h := congrArg Frame.saved saved
+    (saved : Length.saved t = Length.saved s) : abiSaved t = abiSaved s := by
+  have h := congrArg abiSaved saved
   exact h
 
 section
@@ -28,7 +28,7 @@ theorem body_exit (s : MachineData) (C : List UInt8) (p q : BitVec 64)
     (hdi : s.regs.rdi.toBitVec = p) (output : s.regs.r8.toBitVec = q + .ofNat 64 produced)
     (base : s.regs.r9.toBitVec = q) (hm : s.dmem =⋆ Eq (C.At p) ⋆ R) :
     Eventually (step1 exe) (fun st =>
-      Frame.saved st.data = Frame.saved s ∧ st.data.dmem = s.dmem ∧
+      abiSaved st.data = abiSaved s ∧ st.data.dmem = s.dmem ∧
       st.pc = (exe).addrOf 38 ∧
       Length.Results (.ofNat 64 status.code) (.ofNat 64 produced)
         (if status = .ok then qwordAt C 11 else 0#64) st.data)

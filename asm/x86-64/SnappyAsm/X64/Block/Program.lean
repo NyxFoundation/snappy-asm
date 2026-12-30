@@ -66,12 +66,18 @@ def literalWords (words : Nat) : Program :=
     [ins (.mov (.reg .rax) (.mem (at_ .rsi (.ofNat (8 * i))))),
      ins (.mov (.mem (at_ .r8 (.ofNat (8 * i)))) (.reg .rax))]
 
+/-- Baseline SSE2 unaligned moves; no AVX, dispatch, or alignment assumption. -/
+def literalVectors (words : Nat) : Program :=
+  (List.range words).flatMap fun i =>
+    [.instr (.avx .W64 .W128 (.movdqu (.avx (.xmm .mm0)) (.mem (at_ .rsi (.ofNat (16 * i)))))),
+     .instr (.avx .W64 .W128 (.movdqu (.mem (at_ .r8 (.ofNat (16 * i)))) (.avx (.xmm .mm0))))]
+
 def literalCopy : Program :=
-  [mark "literal64", ins (.cmp (.reg .r11) (.imm (.int64 64))), branch .c "literal8"] ++
-  literalWords 8 ++
-  [ins (.add (.reg .rsi) (.imm (.int64 64))), ins (.add (.reg .r8) (.imm (.int64 64))),
-   ins (.sub (.reg .r11) (.imm (.int64 64))), jump "literal64",
-   mark "literal8", ins (.cmp (.reg .r11) (.imm (.int64 8))), branch .c "literal_tail"] ++
+  [mark "literal128", ins (.cmp (.reg .r11) (.imm (.int64 128))), branch .c "literal8"] ++
+  literalVectors 8 ++
+  [ins (.add (.reg .rsi) (.imm (.int64 128))), ins (.add (.reg .r8) (.imm (.int64 128))),
+   ins (.sub (.reg .r11) (.imm (.int64 128))), jump "literal128",
+   mark "literal8", ins (.cmp (.reg .r11) (.imm (.int64 16))), branch .c "literal_finish"] ++
   literalWords 1 ++
   [ins (.add (.reg .rsi) (.imm (.int64 8))), ins (.add (.reg .r8) (.imm (.int64 8))),
    ins (.sub (.reg .r11) (.imm (.int64 8))), jump "literal8",
@@ -114,7 +120,7 @@ def shortCopy : Program :=
    ins (.cmp (.reg .rcx) (.imm (.int64 8))), branch .c "copy_period"]
 
 def backreferenceCopy : Program :=
-  [mark "copy8", ins (.cmp (.reg .r11) (.imm (.int64 8))), branch .c "copy_tail",
+  [mark "copy8", ins (.cmp (.reg .r11) (.imm (.int64 16))), branch .c "copy_finish",
    ins (.mov (.reg .rax) (.reg .r8)), ins (.sub (.reg .rax) (.reg .rcx)),
    ins (.mov (.reg .rax) (.mem (at_ .rax 0))),
    ins (.mov (.mem (at_ .r8 0)) (.reg .rax)),
@@ -151,8 +157,48 @@ def finish : Program :=
    ins (.mov (.reg .r11) (.imm (.int64 0))),
    ins (.mov (.reg .rax) (.imm (.int64 2))), Length.jump "return"]
 
+/-- The first and last words cover a short tail without touching another tag.
+The cursor advances by the exact remaining count before the final store. -/
+def literalFinish : Program :=
+  [mark "literal_finish", ins (.cmp (.reg .r11) (.imm (.int64 8))), branch .c "literal_finish4",
+   ins (.mov (.reg .rax) (.mem (at_ .rsi 0))),
+   ins (.mov (.mem (at_ .r8 0)) (.reg .rax)),
+   ins (.add (.reg .rsi) (.reg .r11)), ins (.add (.reg .r8) (.reg .r11)),
+   ins (.mov (.reg .rax) (.mem (at_ .rsi (-8)))),
+   ins (.mov (.mem (at_ .r8 (-8))) (.reg .rax)),
+   ins (.mov (.reg .r11) (.imm (.int64 0))), jump "loop",
+   mark "literal_finish4", ins (.cmp (.reg .r11) (.imm (.int64 4))), branch .c "literal_tail",
+   mov32 .rax (at_ .rsi 0),
+   .instr (.regular .W64 .W32 (.mov (.mem (at_ .r8 0)) (.reg (.low .rax .W32)))),
+   ins (.add (.reg .rsi) (.reg .r11)), ins (.add (.reg .r8) (.reg .r11)),
+   mov32 .rax (at_ .rsi (-4)),
+   .instr (.regular .W64 .W32 (.mov (.mem (at_ .r8 (-4))) (.reg (.low .rax .W32)))),
+   ins (.mov (.reg .r11) (.imm (.int64 0))), jump "loop"]
+
+/-- The eight-byte minimum offset keeps both reads inside the already produced
+prefix, including when the two destination words overlap. -/
+def backrefFinish : Program :=
+  [mark "copy_finish", ins (.cmp (.reg .r11) (.imm (.int64 8))), branch .c "copy_finish4",
+   ins (.mov (.reg .rax) (.reg .r8)), ins (.sub (.reg .rax) (.reg .rcx)),
+   ins (.mov (.reg .rax) (.mem (at_ .rax 0))),
+   ins (.mov (.mem (at_ .r8 0)) (.reg .rax)),
+   ins (.add (.reg .r8) (.reg .r11)),
+   ins (.mov (.reg .rax) (.reg .r8)), ins (.sub (.reg .rax) (.reg .rcx)),
+   ins (.mov (.reg .rax) (.mem (at_ .rax (-8)))),
+   ins (.mov (.mem (at_ .r8 (-8))) (.reg .rax)),
+   ins (.mov (.reg .r11) (.imm (.int64 0))), jump "loop",
+   mark "copy_finish4", ins (.cmp (.reg .r11) (.imm (.int64 4))), branch .c "copy_tail",
+   ins (.mov (.reg .rax) (.reg .r8)), ins (.sub (.reg .rax) (.reg .rcx)),
+   mov32 .rax (at_ .rax 0),
+   .instr (.regular .W64 .W32 (.mov (.mem (at_ .r8 0)) (.reg (.low .rax .W32)))),
+   ins (.add (.reg .r8) (.reg .r11)),
+   ins (.mov (.reg .rax) (.reg .r8)), ins (.sub (.reg .rax) (.reg .rcx)),
+   mov32 .rax (at_ .rax (-4)),
+   .instr (.regular .W64 .W32 (.mov (.mem (at_ .r8 (-4))) (.reg (.low .rax .W32)))),
+   ins (.mov (.reg .r11) (.imm (.int64 0))), jump "loop"]
+
 def program : Program :=
   preamble ++ setup ++ dispatch ++ literalLength ++ literalCopy ++ copyFields ++
-    shortCopy ++ backreferenceCopy ++ repeatCopy ++ finish
+    shortCopy ++ backreferenceCopy ++ repeatCopy ++ finish ++ literalFinish ++ backrefFinish
 
 end SnappyAsm.X64.Block

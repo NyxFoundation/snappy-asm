@@ -11,6 +11,7 @@ import tempfile
 
 from block_cases import cases, varint
 from block_model import reference, header
+from block_fixtures import samples as fixture_samples
 
 ROOT = Path(__file__).resolve().parents[2]
 TEST = ROOT / "tests/x86-64"
@@ -132,6 +133,7 @@ def google_differential(path, samples):
 def mutations(cc, assembly, directory):
     changes = [
         ("block-length", "$15", "$16", "header-overflow"),
+        ("decompress-block", "movdqu %xmm0, (%r8)", "movdqu %xmm0, 1(%r8)", "vector-overrun"),
         ("decompress-block", "movq %rax, (%r8)", "movq %rax, 1(%r8)", "copy-overrun"),
         ("decompress-block", ".Lsnappy_block_copy_ready:\n", ".Lsnappy_block_copy_ready:\nmovb $0, (%r8)\n", "error-write"),
         ("decompress-block", "\nret\n", "\nmovq $0, %rbx\nret\n", "block-callee-clobber"),
@@ -155,6 +157,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", choices=["gcc", "clang"], required=True)
     parser.add_argument("--google-library", type=Path, required=True)
+    parser.add_argument("--google-source", type=Path, required=True)
     args = parser.parse_args()
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     names = subprocess.check_output([str(ROOT / ".lake/build/bin/emit"), "--list"], text=True).splitlines()
@@ -169,6 +172,9 @@ def main():
         lib.nyx_snappy_test_abi.argtypes = [ctypes.POINTER(ctypes.c_uint64), ctypes.c_void_p]
         lib.nyx_snappy_test_abi.restype = ctypes.c_uint64
         samples = corpus()
+        upstream = fixture_samples(args.google_library, args.google_source)
+        samples.extend(upstream)
+        print(f"Pinned Google testdata: {len(upstream)} valid/capacity/malformed regressions")
         for data, cap in samples:
             check(lib, data, cap)
         print(f"Block native: {len(samples)} exact-prefix, context, input and canary cases for both entries")

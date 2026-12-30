@@ -64,9 +64,9 @@ theorem decompressBlock_spec (C B output : List UInt8) (p : BitVec 64) (ra : Int
       sep_comm_l (Eq (C.At p)) (RetCell ra s.regs.rsp.toBitVec)] at memory
     exact memory
   refine eventually_weaken _ _ _ _ ?_
-    (finish_exec t C B p ra _ hC hdi' (Frame.call_after saved call returnedMemory) values)
+    (finish_exec t C B p ra _ hC hdi' (call_after saved call returnedMemory) values)
   rintro st ⟨pc, returned, value⟩
-  exact ⟨pc, Frame.ret_saved saved returned, value⟩
+  exact ⟨pc, ret_saved saved returned, value⟩
 
 end
 end SnappyAsm.X64.Block

@@ -1,3 +1,5 @@
+mod block_benchmark_corpus;
+use block_benchmark_corpus::corpus;
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -22,27 +24,29 @@ fn reference(input: &[u8], output: &mut [u8]) {
     black_box(snap::raw::Decoder::new().decompress(input, output).unwrap());
 }
 
-fn sample(call: fn(&[u8], &mut [u8]), input: &[u8], output: &mut [u8]) -> f64 {
+fn sample(call: fn(&[u8], &mut [u8]), inputs: &[Vec<u8>], output: &mut [u8]) -> f64 {
     let call = black_box(call);
     let start = Instant::now();
-    for _ in 0..160 {
-        call(black_box(input), black_box(output));
+    for _ in 0..4 {
+        for input in inputs {
+            call(black_box(input), black_box(output));
+        }
     }
     start.elapsed().as_secs_f64()
 }
 
-fn measure(input: &[u8], output: &mut [u8], round: usize, trials: usize) -> (Vec<f64>, Vec<f64>) {
-    let mut ours = Vec::with_capacity(trials);
-    let mut theirs = Vec::with_capacity(trials);
-    for trial in 0..trials + 8 {
+fn measure(inputs: &[Vec<u8>], output: &mut [u8], round: usize) -> (Vec<f64>, Vec<f64>) {
+    let mut ours = Vec::with_capacity(400);
+    let mut theirs = Vec::with_capacity(400);
+    for trial in 0..408 {
         let (a, b) = if (trial + round) % 2 == 0 {
             (
-                sample(native, input, output),
-                sample(reference, input, output),
+                sample(native, inputs, output),
+                sample(reference, inputs, output),
             )
         } else {
-            let b = sample(reference, input, output);
-            (sample(native, input, output), b)
+            let b = sample(reference, inputs, output);
+            (sample(native, inputs, output), b)
         };
         if trial >= 8 {
             ours.push(a);
@@ -52,52 +56,48 @@ fn measure(input: &[u8], output: &mut [u8], round: usize, trials: usize) -> (Vec
     (ours, theirs)
 }
 
-fn corpus() -> Vec<(&'static str, Vec<u8>)> {
-    let mut seed = 0x534e_4150_5059u64;
-    let random: Vec<_> = (0..65536)
-        .map(|_| {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            seed as u8
-        })
+fn benchmark(name: &str, data: &[Vec<u8>], round: usize, attempt: usize) -> f64 {
+    assert!(data.len() >= 32);
+    assert_eq!(
+        data.iter().collect::<std::collections::HashSet<_>>().len(),
+        data.len()
+    );
+    let inputs: Vec<_> = data
+        .iter()
+        .map(|block| snap::raw::Encoder::new().compress_vec(block).unwrap())
         .collect();
-    let text = b"Snappy blocks carry bounded literals and overlapping backreferences. Each verified byte belongs to an exact output prefix. ";
-    vec![
-        ("random", random),
-        ("text", (0..65536).map(|i| text[i % text.len()]).collect()),
-        ("repeat1", vec![65; 65536]),
-        ("repeat3", (0..65536).map(|i| b"abc"[i % 3]).collect()),
-        ("repeat7", (0..65536).map(|i| b"abcdefg"[i % 7]).collect()),
-    ]
-}
-
-fn benchmark(name: &str, data: &[u8], trials: usize, gated: bool) {
-    let input = snap::raw::Encoder::new().compress_vec(data).unwrap();
-    let mut output = vec![0; data.len()];
-    native(&input, &mut output);
-    assert_eq!(output, data);
-    reference(&input, &mut output);
-    assert_eq!(output, data);
-    for round in 0..2 {
-        let (ours, theirs) = measure(&input, &mut output, round, trials);
-        let a = ours.iter().copied().fold(f64::INFINITY, f64::min);
-        let b = theirs.iter().copied().fold(f64::INFINITY, f64::min);
-        let ratio = b / a;
-        let native_mbps = data.len() as f64 * 160.0 / a / 1e6;
-        let snap_mbps = data.len() as f64 * 160.0 / b / 1e6;
-        let native_ns = a / 160.0 * 1e9;
-        let snap_ns = b / 160.0 * 1e9;
-        println!("{{\"class\":\"{name}\",\"bytes\":{},\"compressed\":{},\"round\":{round},\"gated\":{gated},\"native_mbps\":{native_mbps},\"snap_mbps\":{snap_mbps},\"ratio\":{ratio},\"native_ns\":{native_ns},\"snap_ns\":{snap_ns},\"native_seconds\":{ours:?},\"snap_seconds\":{theirs:?}}}", data.len(), input.len());
+    let mut output = vec![0; data.iter().map(Vec::len).max().unwrap()];
+    for (input, expected) in inputs.iter().zip(data) {
+        native(input, &mut output);
+        assert_eq!(&output[..expected.len()], expected);
+        reference(input, &mut output);
+        assert_eq!(&output[..expected.len()], expected);
     }
+    let (ours, theirs) = measure(&inputs, &mut output, round);
+    let a = ours.iter().copied().fold(f64::INFINITY, f64::min);
+    let b = theirs.iter().copied().fold(f64::INFINITY, f64::min);
+    let ratio = b / a;
+    let bytes: usize = data.iter().map(Vec::len).sum();
+    let compressed: usize = inputs.iter().map(Vec::len).sum();
+    let native_mbps = bytes as f64 * 4.0 / a / 1e6;
+    let snap_mbps = bytes as f64 * 4.0 / b / 1e6;
+    println!("{{\"class\":\"{name}\",\"blocks\":{},\"bytes\":{bytes},\"compressed\":{compressed},\"round\":{round},\"attempt\":{attempt},\"native_mbps\":{native_mbps},\"snap_mbps\":{snap_mbps},\"ratio\":{ratio},\"native_seconds\":{ours:?},\"snap_seconds\":{theirs:?}}}", data.len());
+    ratio
 }
 
 fn main() {
-    for (name, data) in corpus() {
-        benchmark(name, &data, 400, true);
-    }
-    for length in [0, 1, 7, 31, 255, 1024] {
-        let data: Vec<_> = (0..length).map(|i| (i % 251) as u8).collect();
-        benchmark("small", &data, 40, false);
+    let directory = std::env::args()
+        .nth(1)
+        .expect("pinned Google testdata directory");
+    let filter = std::env::args().nth(2);
+    for (name, data) in corpus(std::path::Path::new(&directory)) {
+        if filter.as_ref().is_some_and(|filter| !name.contains(filter)) {
+            continue;
+        }
+        for round in 0..2 {
+            if benchmark(&name, &data, round, 0) < 0.5 {
+                benchmark(&name, &data, round, 1);
+            }
+        }
     }
 }

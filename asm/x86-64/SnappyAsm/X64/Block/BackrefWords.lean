@@ -1,4 +1,5 @@
 import SnappyAsm.X64.Block.BackrefWord
+import SnappyAsm.X64.Block.BackrefFinish
 
 namespace SnappyAsm.X64.Block
 open Kraken (WellFormedLayout)
@@ -29,11 +30,11 @@ theorem backref_words (count : Nat) (s : MachineData) (head tail : List UInt8)
     rintro ⟨t, pc⟩ ⟨f, state, target⟩
     cases state
     rw [hn] at target
-    by_cases small : count < 8
+    by_cases small : count < 16
     · rw [ite_eq_left small] at target
       dsimp only at target
       subst pc
-      exact backref_tail count {s with status := f} head tail q R offset valid room bound
+      exact backref_finish count {s with status := f} head tail q R offset valid wide small room bound
         output distance remaining hm
     · rw [ite_eq_right small] at target
       dsimp only at target

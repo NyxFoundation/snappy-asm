@@ -6,11 +6,13 @@ import SnappyAsm.Spec.Block.ValueBounds
 namespace SnappyAsm.X64.Block
 open Std.ExtHashMap
 
-/-- State retained across each tag, including the end and output-base registers. -/
+/-- State retained across each tag, including the end and output-base registers;
+XMM0 is caller-save scratch for literal vectors. -/
 def bodySaved (s : MachineData) : MachineData :=
   {s with
     regs := {s.regs with rax := 0, rcx := 0, rsi := 0, r8 := 0, r10 := 0, r11 := 0}
     status := .mk false false false false false false
+    zmms := {s.zmms with zmm0 := zmmZero}
     dmem := ∅}
 
 structure BodyRegisters (s : MachineData) (p q : BitVec 64)

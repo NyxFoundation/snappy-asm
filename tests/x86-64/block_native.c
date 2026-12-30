@@ -87,7 +87,9 @@ static size_t literal(uint8_t *out, const uint8_t *bytes, size_t count) {
 }
 
 static void literal_tests(void) {
-    const size_t lengths[] = {0, 1, 2, 7, 8, 15, 16, 63, 64, 65, 255, 256, 1024, 4096, 65536};
+    const size_t lengths[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+                             31, 32, 33, 63, 64, 65, 127, 128, 129, 255, 256,
+                             511, 512, 513, 1024, 4096, 65536};
     uint8_t *data = malloc(65550), *expected = malloc(65536);
     assert(data && expected);
     for (size_t i = 0; i < 65536; ++i) expected[i] = (uint8_t)i;

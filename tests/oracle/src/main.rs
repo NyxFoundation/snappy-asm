@@ -13,7 +13,8 @@ fn checksum(bytes: &[u8]) -> u32 {
 fn block(line: &str, out: &mut impl Write) {
     let mut numbers = line.split_whitespace();
     let capacity: usize = numbers.next().unwrap().parse().unwrap();
-    assert!(capacity <= 65_540);
+    // Upstream malformed regression files declare about 128 KiB.
+    assert!(capacity <= 1_048_576);
     let input: Vec<u8> = numbers.map(|x| x.parse().unwrap()).collect();
     let length = snap::raw::decompress_len(&input);
     let mut output = vec![0xaa; capacity];

@@ -11,7 +11,7 @@ local notation "exe" => Kraken.Program.toExecutable program
 
 def ExecutePost (s : MachineData) (C B output : List UInt8) (p : BitVec 64)
     (R : Mem 64 → Prop) (st : MachineState) : Prop :=
-  Frame.saved st.data = Frame.saved s ∧ st.pc = (exe).addrOf 38 ∧
+  abiSaved st.data = abiSaved s ∧ st.pc = (exe).addrOf 38 ∧
   (st.data.dmem =⋆ Eq (C.At p) ⋆ (Eq (B.At (qwordAt C 10)) ⋆
     (Eq ((resultOutput C B output).At (qwordAt C 12)) ⋆ R))) ∧
   Length.Results (.ofNat 64 (decode B (qwordAt C 13).toNat).status.code)

@@ -53,8 +53,8 @@ jobs:
       - name: Build pinned Google Snappy reference
         run: python3 tests/x86-64/build_google.py "$RUNNER_TEMP/google-snappy"
       - name: GCC raw-block differential, memory and ABI checks
-        run: python3 tests/x86-64/block_check.py --cc gcc --google-library "$RUNNER_TEMP/google-snappy/build/libsnappy.so"
+        run: python3 tests/x86-64/block_check.py --cc gcc --google-library "$RUNNER_TEMP/google-snappy/build/libsnappy.so" --google-source "$RUNNER_TEMP/google-snappy/source"
       - name: Clang raw-block differential, memory and ABI checks
-        run: python3 tests/x86-64/block_check.py --cc clang --google-library "$RUNNER_TEMP/google-snappy/build/libsnappy.so"
+        run: python3 tests/x86-64/block_check.py --cc clang --google-library "$RUNNER_TEMP/google-snappy/build/libsnappy.so" --google-source "$RUNNER_TEMP/google-snappy/source"
       - name: Compare every raw-block throughput class with pinned snap
-        run: python3 tests/x86-64/block_benchmark.py --cc gcc
+        run: python3 tests/x86-64/block_benchmark.py --cc gcc --google-source "$RUNNER_TEMP/google-snappy/source"

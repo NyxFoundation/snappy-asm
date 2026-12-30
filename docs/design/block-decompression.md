@@ -152,13 +152,16 @@ run GCC/Clang differential, mutation, guard-page and SysV tests in CI.
 The speed target is at least half of pinned snap 1.1.2's raw decompression
 throughput on the same host and inputs, including the ABI/context overhead.
 Use alternating 400-pair measurements with reversed starting order as in the
-CRC gate. Report literal-heavy pseudorandom blocks, compressible text and
-small-offset repetitive blocks separately at 65,536 decoded bytes, plus
-short-message latency separately. Check output equality before timing. Use
-bounded word-sized copies where their proof is tractable; if a representative
-64 KiB class misses 0.5, report measurements and cause to the owner before
-accepting a lower performance level. No hardware-independent speed theorem
-is claimed. Do not introduce an acceptance gate for malformed-input throughput.
+CRC gate. Each sample visits 64 distinct blocks sequentially four times;
+repeating one block is not an acceptance test. Test pinned Google text, lists
+and binaries at 4 KiB and 64 KiB, synthetic signature-heavy SSZ-shaped blocks,
+votes and 46 KiB columns, incompressible sizes, and short-period repetitions.
+These synthetic SSZ inputs are not consensus vectors or captured network data.
+Check output equality before timing and require each class/round to meet 0.5.
+Retry only a failing round once and retain both attempts. Report a persistent
+failure with its cause before accepting any lower performance level.
+No hardware-independent speed theorem is claimed; malformed-input throughput
+has no new acceptance gate.
 
 The later Rust crate and framing adapter must be independent of libp2p and
 branch-specific code, reusable on both Verity `orb-devnet-1` and `pq-devnet-5`.
@@ -167,8 +170,8 @@ CRC checks, aggregate/block caps and exact next-chunk stopping remain a
 separate integration unit. Compression begins only after its ratio and
 proof-scope contract is agreed.
 
-The local gate passes all ten class/round comparisons; exact results, methodology,
-and the short-offset before/after comparison are in
+Varied-corpus measurements, methodology, rejected candidates and the
+short-offset before/after comparison are in
 [block-performance.md](block-performance.md).
 
 ## Implementation and proof provenance
@@ -182,7 +185,19 @@ input, malformed encodings and insufficient capacity. The decoder's result is
 `outputBuffer`. Only ordinary memory/layout/SysV premises occur; neither theorem
 assumes a valid compressed block or a successful return.
 
-Literal copying uses bounded 64-byte groups, then 8-byte words and single bytes.
+Literal copying uses eight unaligned 16-byte SSE2 moves per 128-byte group,
+then scalar words. Final spans of 8–15 bytes use overlapping first/last 8-byte
+moves; spans of 4–7 use first/last 4-byte moves. Remaining spans below four use
+byte copying. All reads and writes stay within the current tag.
+`movdqu` uses baseline x86-64 SSE2 and caller-save XMM0, with no extra memory
+alignment or CPU feature predicate. The System V ABI's caller-save rule is
+specified in the [AMD64 ABI](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex).
+The internal `wordSaved`, `copySaved`, `bodySaved`, and `abiSaved` projections
+erase XMM0. The two public theorem types, memory ownership premises, exact
+rejection-prefix guarantee and System V preservation are unchanged. Other
+leaves retain their stronger internal vector-preservation projections.
+`VectorMemory` proves the legacy SSE2 load/store steps directly from Kraken;
+`Overlap` proves the two-store coverage and backreference suffix identity.
 Backreferences use 8-byte loads only when their effective offset is at least
 8. For offsets 2–7, eight sequential bytes seed a larger period that is a
 multiple of the original offset; the periodic-copy theorem proves equality

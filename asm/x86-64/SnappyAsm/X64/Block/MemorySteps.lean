@@ -105,6 +105,34 @@ theorem store_word_step {r a : Reg64} {d : Int64} (start : Nat) (bytes : List UI
   rw [word_bytes bytes len] at stored
   exact next _ (slice_join start 8 len stored room bound)
 
+/-- Store an exact four-byte sequence at any byte position, preserving the rest. -/
+theorem store_dword_step {r a : Reg64} {d : Int64} (start : Nat) (bytes : List UInt8)
+    (code : P[i]? = some (.instr (.regular .W64 .W32 (.mov (.mem (at_ a d)) (.reg (.low r .W32))))))
+    (hm : m =⋆ Eq (B.At p) ⋆ R) (room : start + 4 ≤ B.length)
+    (bound : B.length ≤ 2 ^ 64) (len : bytes.length = 4)
+    (address : g.get64 a + d.toBitVec = p + .ofNat 64 start)
+    (value : g.get (.low r .W32) = BitVec.ofInt 32 (Int.ofBytes bytes))
+    (next : ∀ m', (m' =⋆ Eq ((replaceSlice B bytes start).At p) ⋆ R) →
+      Runs ⟨stateOf s g f m', (exe).addrOf (i + 1)⟩) :
+    Runs ⟨stateOf s g f m, (exe).addrOf i⟩ := by
+  refine step_at code ?_
+  simp only [Directive.interp, Instr.interp, Effects.All,
+    Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set, stateOf, value]
+  change (MachineData.store (stateOf s g f m) _ (BitVec.ofInt 32 (Int.ofBytes bytes)) _).All _
+  have addr := addr_eq _ _ d address
+  letI := (exe).labels
+  letI : AddressSize := ⟨.W64⟩
+  change ((at_ a d).interp g ((exe).addrOf i...(exe).addrOf (i + 1))).zeroExtend 64 = p +
+    .ofNat 64 start at addr
+  rw [addr, store_sep (stateOf s g f m) _ .W32 _ _ _ _
+    (slice_sep start 4 hm room bound) (slice_length B start 4 room),
+    Effects.All_require_write_access]
+  have stored := Mem.storeInt_sep _ 4 _ _ m
+    ⟨slice_sep start 4 hm room bound, slice_length B start 4 room⟩
+    (BitVec.ofInt 32 (Int.ofBytes bytes)).toInt
+  rw [dword_bytes bytes len] at stored
+  exact next _ (slice_join start 4 len stored room bound)
+
 /-- A one-byte write at an arbitrary byte position, with the same frame rule. -/
 theorem store_byte_step {a : Reg64} {d : Int64} (start : Nat) (byte : UInt8)
     (code : P[i]? = some (.instr (.regular .W64 .W8

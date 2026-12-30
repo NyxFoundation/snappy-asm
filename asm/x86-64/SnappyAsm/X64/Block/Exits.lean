@@ -1,5 +1,5 @@
 import SnappyAsm.X64.Block.HeaderExec
-import SnappyAsm.X64.Frame.Return
+import SnappyAsm.X64.Block.Abi
 
 namespace SnappyAsm.X64.Block
 open Kraken (WellFormedLayout)
@@ -39,7 +39,7 @@ theorem setup_exec (s : MachineData) (C : List UInt8) (p : BitVec 64)
 
 theorem malformed_header_exit (s : MachineData) :
     Eventually (step1 exe) (fun st =>
-      Frame.saved st.data = Frame.saved s ∧ st.data.dmem = s.dmem ∧
+      abiSaved st.data = abiSaved s ∧ st.data.dmem = s.dmem ∧
       st.pc = (exe).addrOf 38 ∧ Length.Results 1 0 0 st.data)
       ⟨s, (exe).addrOf 34⟩ := by
   refine label_step rfl ?_
@@ -50,7 +50,7 @@ theorem malformed_header_exit (s : MachineData) :
 
 theorem capacity_exit (s : MachineData) :
     Eventually (step1 exe) (fun st =>
-      Frame.saved st.data = Frame.saved s ∧ st.data.dmem = s.dmem ∧
+      abiSaved st.data = abiSaved s ∧ st.data.dmem = s.dmem ∧
       st.pc = (exe).addrOf 38 ∧ Length.Results 2 0 0 st.data)
       ⟨s, (exe).addrOf 297⟩ := by
   refine label_step rfl ?_
@@ -62,7 +62,7 @@ theorem capacity_exit (s : MachineData) :
 
 theorem malformed_body_exit (s : MachineData) :
     Eventually (step1 exe) (fun st =>
-      Frame.saved st.data = Frame.saved s ∧ st.data.dmem = s.dmem ∧
+      abiSaved st.data = abiSaved s ∧ st.data.dmem = s.dmem ∧
       st.pc = (exe).addrOf 38 ∧
       Length.Results 1 (s.regs.r8.toBitVec - s.regs.r9.toBitVec) 0 st.data)
       ⟨s, (exe).addrOf 291⟩ := by
@@ -79,7 +79,7 @@ theorem successful_body_exit (s : MachineData) (C : List UInt8) (p : BitVec 64)
     (R : Mem 64 → Prop) (hC : C.length = 256) (hdi : s.regs.rdi.toBitVec = p)
     (hm : s.dmem =⋆ Eq (C.At p) ⋆ R) :
     Eventually (step1 exe) (fun st =>
-      Frame.saved st.data = Frame.saved s ∧ st.data.dmem = s.dmem ∧
+      abiSaved st.data = abiSaved s ∧ st.data.dmem = s.dmem ∧
       st.pc = (exe).addrOf 38 ∧
       Length.Results 0 (s.regs.r8.toBitVec - s.regs.r9.toBitVec) (qwordAt C 11) st.data)
       ⟨s, (exe).addrOf 286⟩ := by

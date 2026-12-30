@@ -1,6 +1,6 @@
 {
   "asm/x86-64/generated/block-length.s": "87cfe94679ec42721ba7fad9087e4cd5d1734be9abb57c552e524b7508bd7fc4",
-  "asm/x86-64/generated/decompress-block.s": "fa1d24be77055eb58196b240caa1b8949e7e9925a5be8d68ef887c2bb177293b",
+  "asm/x86-64/generated/decompress-block.s": "1a3fcfb2a53143dc3ddb25f4e4bb33e630cfa872d405ed0ab345847c4d388291",
   "asm/x86-64/generated/masked-crc32c.s": "abbb340994c5aec67f085d7d7e0ecc6b4a0203d8e2253b0ef91aea5d49eb842e",
   "asm/x86-64/generated/read-u24.s": "2dc2b01d6846c487419491fc05a04ef2c9fd913ea591c9158b3e8d9fc78cc788",
   "asm/x86-64/generated/write-u24.s": "1d5cd2b829e3903fbf90dc42f356b9537aaba14b51d501b39bd52725809a4a0e",

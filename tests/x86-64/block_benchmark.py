@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate every representative 64 KiB class at half of pinned snap throughput."""
+"""Gate every varied-block corpus class at half of pinned snap throughput."""
 
 import argparse
 import json
@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 
 from benchmark import ROOT, MANIFEST, reference_sources
+from block_fixtures import verify_source
 
 
 def compile_benchmark(cc, directory):
@@ -29,22 +30,27 @@ def compile_benchmark(cc, directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", choices=("gcc", "clang"), default="gcc")
+    parser.add_argument("--google-source", type=Path, required=True)
+    parser.add_argument("--filter", help="local diagnostic subset; CI always checks all classes")
     args = parser.parse_args()
+    source = args.google_source.resolve()
+    verify_source(source)
     with tempfile.TemporaryDirectory(prefix="snappy-block-bench-") as directory:
         binary = compile_benchmark(args.cc, Path(directory))
-        output = subprocess.check_output([str(binary)], text=True)
+        output = subprocess.check_output([str(binary), str(source / "testdata"), *([args.filter] if args.filter else [])], text=True)
     cpu = next(line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
                if line.startswith("model name"))
     print(json.dumps({"cpu": cpu, "platform": platform.platform(), "compiler":
                       subprocess.check_output([args.cc, "--version"], text=True).splitlines()[0],
                       "rustc": subprocess.check_output(["rustc", "+1.97.1", "--version"], text=True).strip(),
-                      "calls_per_sample": 160, "trials": 400, "warmup_pairs": 8,
-                      "sampling": "minimum of interleaved pairs; reversed order in second round"}))
+                      "blocks_per_class": 64, "pool_passes_per_sample": 4, "trials": 400, "warmup_pairs": 8,
+                      "sampling": "minimum of interleaved pairs; reversed order in second round; retry a failed round once, record both"}))
     print(output, end="")
     rounds = [json.loads(line) for line in output.splitlines()]
-    gated = [row for row in rounds if row["gated"]]
-    assert len(gated) == 10
-    failures = [(r["class"], r["round"], r["ratio"]) for r in gated if r["ratio"] < 0.5]
+    latest = {(row["class"], row["round"]): row for row in rounds}
+    assert latest, "benchmark selected no classes"
+    assert args.filter or len(latest) == 66
+    failures = [(r["class"], r["round"], r["ratio"]) for r in latest.values() if r["ratio"] < 0.5]
     assert not failures, f"Block speed gate (minimum 0.5): {failures}"
 
 

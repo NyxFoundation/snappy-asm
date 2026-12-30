@@ -47,17 +47,17 @@ theorem literal_word (s : MachineData) (B head tail : List UInt8)
 theorem literal_word_guard (s : MachineData) :
     Eventually (step1 exe) (fun st => ∃ f,
       st.data = {s with status := f} ∧
-      st.pc = (exe).addrOf (if s.regs.r11.toNat < 8 then 136 else 130))
+      st.pc = (exe).addrOf (if s.regs.r11.toNat < 16 then 302 else 130))
       ⟨s, (exe).addrOf 127⟩ := by
   refine label_step rfl ?_
   refine cmp_const_step rfl rfl rfl ?_
   intro f hz hc
-  refine jb_step 136 rfl rfl hc ?_ ?_
+  refine jb_step 302 rfl rfl hc ?_ ?_
   · intro small
-    change s.regs.r11.toNat < 8 at small
+    change s.regs.r11.toNat < 16 at small
     exact Eventually.done _ ⟨f, rfl, by rw [ite_eq_left small]⟩
   · intro big
-    change ¬ s.regs.r11.toNat < 8 at big
+    change ¬ s.regs.r11.toNat < 16 at big
     exact Eventually.done _ ⟨f, rfl, by rw [ite_eq_right big]⟩
 
 end

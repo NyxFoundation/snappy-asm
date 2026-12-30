@@ -1,4 +1,5 @@
 import SnappyAsm.X64.Block.LiteralWord
+import SnappyAsm.X64.Block.LiteralFinish
 
 namespace SnappyAsm.X64.Block
 open Kraken (WellFormedLayout)
@@ -33,11 +34,11 @@ theorem literal_words (count : Nat) (s : MachineData) (B head tail : List UInt8)
     rintro ⟨t, pc⟩ ⟨f, state, target⟩
     cases state
     rw [hn] at target
-    by_cases small : count < 8
+    by_cases small : count < 16
     · rw [ite_eq_left small] at target
       dsimp only at target
       subst pc
-      exact literal_tail count {s with status := f} B head tail p q R offset
+      exact literal_finish count {s with status := f} B head tail p q R offset small
         inRoom outRoom inBound outBound input output remaining hm
     · rw [ite_eq_right small] at target
       dsimp only at target

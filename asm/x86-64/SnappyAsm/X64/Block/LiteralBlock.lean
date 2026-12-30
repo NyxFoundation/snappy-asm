@@ -12,9 +12,9 @@ local notation "exe" => Kraken.Program.toExecutable program
 theorem literal_block_advance (s : MachineData) :
     Eventually (step1 exe) (fun st =>
       copySaved st.data = copySaved s ∧ st.data.dmem = s.dmem ∧ st.pc = (exe).addrOf 104 ∧
-      st.data.regs.rsi.toBitVec = s.regs.rsi.toBitVec + 64#64 ∧
-      st.data.regs.r8.toBitVec = s.regs.r8.toBitVec + 64#64 ∧
-      st.data.regs.r11.toBitVec = s.regs.r11.toBitVec - 64#64)
+      st.data.regs.rsi.toBitVec = s.regs.rsi.toBitVec + 128#64 ∧
+      st.data.regs.r8.toBitVec = s.regs.r8.toBitVec + 128#64 ∧
+      st.data.regs.r11.toBitVec = s.regs.r11.toBitVec - 128#64)
       ⟨s, (exe).addrOf 123⟩ := by
   refine add_const_step rfl rfl ?_
   intro f1
@@ -27,7 +27,7 @@ theorem literal_block_advance (s : MachineData) :
 
 theorem literal_block (s : MachineData) (B head tail : List UInt8)
     (p q : BitVec 64) (R : Mem 64 → Prop) (offset : Nat)
-    (room : offset + 64 ≤ B.length) (outRoom : 64 ≤ tail.length)
+    (room : offset + 128 ≤ B.length) (outRoom : 128 ≤ tail.length)
     (inBound : B.length ≤ 2 ^ 64) (outBound : head.length + tail.length ≤ 2 ^ 64)
     (input : s.regs.rsi.toBitVec = p + .ofNat 64 offset)
     (output : s.regs.r8.toBitVec = q + .ofNat 64 head.length)
@@ -35,10 +35,10 @@ theorem literal_block (s : MachineData) (B head tail : List UInt8)
     Eventually (step1 exe) (fun st =>
       copySaved st.data = copySaved s ∧ st.pc = (exe).addrOf 104 ∧
       (st.data.dmem =⋆ Eq (B.At p) ⋆
-        (Eq ((head ++ (B.drop offset).take 64 ++ tail.drop 64).At q) ⋆ R)) ∧
-      st.data.regs.rsi.toBitVec = s.regs.rsi.toBitVec + 64#64 ∧
-      st.data.regs.r8.toBitVec = s.regs.r8.toBitVec + 64#64 ∧
-      st.data.regs.r11.toBitVec = s.regs.r11.toBitVec - 64#64)
+        (Eq ((head ++ (B.drop offset).take 128 ++ tail.drop 128).At q) ⋆ R)) ∧
+      st.data.regs.rsi.toBitVec = s.regs.rsi.toBitVec + 128#64 ∧
+      st.data.regs.r8.toBitVec = s.regs.r8.toBitVec + 128#64 ∧
+      st.data.regs.r11.toBitVec = s.regs.r11.toBitVec - 128#64)
       ⟨s, (exe).addrOf 107⟩ := by
   refine eventually_trans _ _ _ _
     (literal_unrolled 8 0 (by decide) s B head tail p q R offset room outRoom inBound outBound
@@ -63,17 +63,17 @@ theorem literal_block (s : MachineData) (B head tail : List UInt8)
 theorem literal_block_guard (s : MachineData) :
     Eventually (step1 exe) (fun st => ∃ f,
       st.data = {s with status := f} ∧
-      st.pc = (exe).addrOf (if s.regs.r11.toNat < 64 then 127 else 107))
+      st.pc = (exe).addrOf (if s.regs.r11.toNat < 128 then 127 else 107))
       ⟨s, (exe).addrOf 104⟩ := by
   refine label_step rfl ?_
   refine cmp_const_step rfl rfl rfl ?_
   intro f hz hc
   refine jb_step 127 rfl rfl hc ?_ ?_
   · intro small
-    change s.regs.r11.toNat < 64 at small
+    change s.regs.r11.toNat < 128 at small
     exact Eventually.done _ ⟨f, rfl, by rw [ite_eq_left small]⟩
   · intro big
-    change ¬ s.regs.r11.toNat < 64 at big
+    change ¬ s.regs.r11.toNat < 128 at big
     exact Eventually.done _ ⟨f, rfl, by rw [ite_eq_right big]⟩
 
 end
