@@ -9,9 +9,13 @@ tags:
 
 # Raw block decompression measurements
 
-The `f6c139a` measurements below met the unchanged 0.5 ratio in every
-class/round on the local host. The subsequent alignment-only multi-runner
-measurements **do not meet the gate on every CPU**, as recorded below.
+The owner revised the performance gate on 2026-12-31: decoded blocks of at
+least 4,096 bytes require a native/snap throughput ratio of **0.4**; smaller
+blocks require **native minus snap latency at most 50 ns per call**.
+This replaces the previous all-size **0.5** ratio requirement. The historical
+`f6c139a` local run met that former gate, but subsequent alignment-only
+multi-runner measurements **failed it on some CPUs**, as recorded below.
+These failures are retained; a policy change is not an implementation speedup.
 This gate visits varied blocks; the old
 repeated-single-block benchmark was insufficient and is superseded.
 The completed-prefix rejection contract remains unchanged. Host measurements
@@ -39,10 +43,14 @@ blocks and output allocation are outside timing; native context setup and
 ABI calls are inside. Both paths' outputs are checked first. Eight warmup
 pairs precede 400 measured pairs with alternating order. The second round
 reverses the initial order. Each speed uses that implementation's minimum
-sample in the round. Every class and round must reach 0.5. Only a failing
+sample in the round. For large blocks, compare the ratio; for small blocks,
+subtract those two minima and divide by 256 calls to obtain added nanoseconds
+per block. Negative differences are retained. Every class and round must meet
+its size-selected requirement. Only a failing
 round is retried once, and both raw attempts remain in the output. The driver
-prints every sample rather than hiding retries. No acceptance threshold or
-audit exclusion was reduced.
+prints every sample rather than hiding retries. Input classes and sample counts
+are unchanged. The owner explicitly changed the block performance thresholds;
+CRC performance, coverage, proof and audit gates/exclusions are unchanged.
 
 Host: AMD Ryzen 9 PRO 8945HS, Linux 7.3.7, GCC 16.2.0, Rust 1.97.1.
 Speeds are decimal decoded MB/s, with warm allocated buffers.
@@ -187,7 +195,7 @@ The first aligned local full run also failed: lcet10 4 KiB round 1 measured
 0.497377 initially and 0.492452 on retry. A separate asyoulik 4 KiB initial
 0.497911 passed its retry at 0.530118. These are not green local measurements.
 
-### Diagnosis and next candidate (not shipped)
+### Historical diagnosis and rejected candidate
 
 Alignment fixes entry placement, not a universal throughput bound. Identical
 native bytes on four 9V74 instances produced per-job minima from 0.508936 to
@@ -212,8 +220,10 @@ A diagnostic keeping the assembly identical and initializing only context words
 | Alice 4 KiB | 0.596683 / 0.597803 | 0.609863 / 0.606132 |
 | Alice 64 KiB | 0.612142 / 0.624168 | 0.646791 / 0.641520 |
 
-Recommendation: evaluate this as a separate **real FFI boundary optimization**,
-then repeat the CPU matrix before considering a lower gate. The native theorem
+The owner rejected this candidate because the small improvement does not justify
+expanding Rust's unsafe initialization boundary. It remains a historical local
+experiment only: the shipped benchmark and consumer initialize all 32 words.
+The native theorem
 quantifies over arbitrary 256-byte contexts and does not require zero unused
 words, so its native memory/result/SysV contract need not change. However, the
 Rust `MaybeUninit` representation, raw-pointer accesses, initialized result
@@ -222,6 +232,58 @@ FFI review and tests. The diagnostic is not a completed Rust correctness proof,
 is not measured on the CI Intel hosts, and does not establish the missing 9V74
 margin. Optimizing only the benchmark while leaving production initialization
 unchanged would not be acceptable. No diagnostic code is in the release.
+
+### Revised contract and all 15 historical CI jobs
+
+The documentation-only head `90bcd14` added five jobs to the ten above:
+EPYC 9V45 minima 0.545584 / 0.544522 / 0.541649 (passes), Intel 6975P-C
+0.515292 (pass), and Intel 8573C 0.318369 (failure). On 8573C, lcet10 64 KiB
+also failed the former gate at 0.491868 on retry. The
+[run](https://github.com/NyxFoundation/snappy-asm/actions/runs/52855582499)
+retains all results.
+
+The following applies the new formula to every initial and retry sample summary
+from all 15 jobs; it does not claim those old runs used the new gate. New CI
+executes the revised checker against the same 33 classes and two rounds.
+
+| CPU | Jobs | Minimum ratio, >=4 KiB | Maximum added ns/call, <4 KiB | Revised limits |
+| --- | ---: | ---: | ---: | --- |
+| EPYC 9V74 | 4 | 0.508936 | 8.214844 | Within both |
+| EPYC 7763 | 2 | 0.547272 | 6.417969 | Within both |
+| EPYC 9V45 | 3 | 0.541649 | 5.671875 | Within both |
+| Xeon 6975P-C | 4 | 0.526475 | 8.742187 | Within both |
+| Xeon Platinum 8573C | 2 | 0.491788 | 15.074219 | Within both |
+
+The large-block floor detects substantial regressions while accommodating the
+observed 0.49–0.51 text cases and runner variation. The absolute short-message
+limit reflects end-to-end impact: the older Intel 16-byte example added about
+7 ns despite failing a ratio test. The largest observed short-case addition
+across all 15 jobs is 15.07 ns, below the approved 50 ns limit. No fixed amount
+is subtracted from either measured runtime.
+
+`--negative-control` builds the exact original assembly at
+`dcfb3271584471448f012afba24244064af65b55` with today's identical benchmark
+and full context initialization. It measures Alice, asyoulik, lcet10 and plrabn12
+at 4/64 KiB, retaining every initial/retry sample, and requires at least one
+text condition to fail 0.4. The full proof CI job runs this control; the four
+additional speed jobs measure the current artifact. Current-run measurements
+and the failing old-assembly conditions are reported in the PR.
+
+On the local 8945HS, the revised checker passed all 66 current-artifact
+conditions without a retry: the minimum large-block ratio was 0.498623
+(asyoulik 4 KiB round 1), and the maximum short-call addition was 5.480469 ns
+(16-byte incompressible round 1). The old `dcfb327` artifact still failed
+Alice 4 KiB at 0.321759 / 0.326403 and Alice 64 KiB at 0.363456 / 0.359826
+on the permitted retries. Those four text conditions remain below 0.4;
+the negative control does not assume that a 0.41 condition must fail.
+All 16 selected old-assembly conditions failed after retry in this run:
+
+| Old `dcfb327` text | 4 KiB, round 0 / 1 | 64 KiB, round 0 / 1 |
+| --- | --- | --- |
+| Alice | 0.321759 / 0.326403 | 0.363456 / 0.359826 |
+| asyoulik | 0.316343 / 0.323335 | 0.366642 / 0.367366 |
+| lcet10 | 0.313483 / 0.313516 | 0.345423 / 0.348110 |
+| plrabn12 | 0.338098 / 0.338525 | 0.357151 / 0.355095 |
 
 ## Short-offset optimization
 

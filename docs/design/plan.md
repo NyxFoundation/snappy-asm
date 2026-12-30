@@ -81,8 +81,13 @@ relative gate. Consumer integration remains a later unit.
 Unit 2's [approved raw block contract](block-decompression.md) includes a
 length-only entry for cap checking before allocation, all four tag forms,
 exact full-block acceptance and an explicit completed-prefix rejection policy.
-Its benchmark uses alternating 400-pair measurements and requires at least
-half of pinned snap's throughput on every varied-block corpus class/round.
+Its benchmark uses alternating 400-pair measurements. The owner revised the
+performance contract on 2026-12-31: decoded blocks of at least 4,096 bytes must
+reach 0.4 of pinned snap's throughput; smaller blocks may add at most 50 ns per
+call (native minus snap). The previous all-size 0.5 gate failed on some Intel
+hosts and left less than 5% margin on EPYC 9V74; those measurements remain in
+[the record](block-performance.md). Partial context initialization is rejected;
+the real benchmark and consumer continue initializing the full context.
 Each sample visits 64 distinct blocks in sequence, including pinned Google
 text/list/binary fixtures at 4 KiB and 64 KiB, synthetic signature-heavy SSZ
 blocks/votes/46 KiB columns, incompressible input, and short-period repetitions.

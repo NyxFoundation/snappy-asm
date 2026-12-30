@@ -149,15 +149,23 @@ The length-only entry proves cap inspection can precede output allocation.
 Emit the proved Programs deterministically, compare all artifacts/hashes, and
 run GCC/Clang differential, mutation, guard-page and SysV tests in CI.
 
-The speed target is at least half of pinned snap 1.1.2's raw decompression
-throughput on the same host and inputs, including the ABI/context overhead.
+The owner revised the speed acceptance contract on 2026-12-31. For decoded
+blocks of at least 4,096 bytes, require at least 0.4 of pinned snap 1.1.2's raw
+decompression throughput on the same host and inputs. For smaller blocks,
+require native minus snap latency of at most 50 ns per call, recording the
+signed difference rather than gating on a ratio. Both include the ABI and
+full context-initialization overhead; partial initialization is not adopted.
 Use alternating 400-pair measurements with reversed starting order as in the
 CRC gate. Each sample visits 64 distinct blocks sequentially four times;
 repeating one block is not an acceptance test. Test pinned Google text, lists
 and binaries at 4 KiB and 64 KiB, synthetic signature-heavy SSZ-shaped blocks,
 votes and 46 KiB columns, incompressible sizes, and short-period repetitions.
 These synthetic SSZ inputs are not consensus vectors or captured network data.
-Check output equality before timing and require each class/round to meet 0.5.
+Check output equality before timing and require each class/round to meet its
+size-selected criterion. The former all-size 0.5 gate and its failed Intel /
+marginal EPYC 9V74 runs remain documented, not reclassified as old successes.
+The pinned original byte-tail artifact `dcfb327` is a negative speed control:
+at least one of its varied text conditions must still fail the revised gate.
 Retry only a failing round once and retain both attempts. Report a persistent
 failure with its cause before accepting any lower performance level.
 No hardware-independent speed theorem is claimed; malformed-input throughput

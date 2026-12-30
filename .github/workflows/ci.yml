@@ -63,7 +63,9 @@ jobs:
       - name: Clang raw-block differential, memory and ABI checks
         run: python3 tests/x86-64/block_check.py --cc clang --google-library "$RUNNER_TEMP/google-snappy/build/libsnappy.so" --google-source "$RUNNER_TEMP/google-snappy/source"
       - name: Compare every raw-block throughput class with pinned snap
-        run: python3 tests/x86-64/block_benchmark.py --cc gcc --google-source "$RUNNER_TEMP/google-snappy/source"
+        run: |
+          python3 tests/x86-64/test_block_speed.py
+          python3 tests/x86-64/block_benchmark.py --cc gcc --google-source "$RUNNER_TEMP/google-snappy/source" --negative-control
 
   block-speed-samples:
     name: Block speed sample ${{ matrix.sample }}

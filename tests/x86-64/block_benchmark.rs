@@ -56,7 +56,7 @@ fn measure(inputs: &[Vec<u8>], output: &mut [u8], round: usize) -> (Vec<f64>, Ve
     (ours, theirs)
 }
 
-fn benchmark(name: &str, data: &[Vec<u8>], round: usize, attempt: usize) -> f64 {
+fn benchmark(name: &str, data: &[Vec<u8>], round: usize, attempt: usize) -> bool {
     assert!(data.len() >= 32);
     assert_eq!(
         data.iter().collect::<std::collections::HashSet<_>>().len(),
@@ -77,12 +77,23 @@ fn benchmark(name: &str, data: &[Vec<u8>], round: usize, attempt: usize) -> f64 
     let a = ours.iter().copied().fold(f64::INFINITY, f64::min);
     let b = theirs.iter().copied().fold(f64::INFINITY, f64::min);
     let ratio = b / a;
+    let size = data[0].len();
+    assert!(data.iter().all(|block| block.len() == size));
+    let calls = data.len() as f64 * 4.0;
+    let native_ns = a * 1e9 / calls;
+    let snap_ns = b * 1e9 / calls;
+    let added_ns = native_ns - snap_ns;
+    let accepted = if size >= 4096 {
+        ratio >= 0.4
+    } else {
+        added_ns <= 50.0
+    };
     let bytes: usize = data.iter().map(Vec::len).sum();
     let compressed: usize = inputs.iter().map(Vec::len).sum();
     let native_mbps = bytes as f64 * 4.0 / a / 1e6;
     let snap_mbps = bytes as f64 * 4.0 / b / 1e6;
-    println!("{{\"class\":\"{name}\",\"blocks\":{},\"bytes\":{bytes},\"compressed\":{compressed},\"round\":{round},\"attempt\":{attempt},\"native_mbps\":{native_mbps},\"snap_mbps\":{snap_mbps},\"ratio\":{ratio},\"native_seconds\":{ours:?},\"snap_seconds\":{theirs:?}}}", data.len());
-    ratio
+    println!("{{\"class\":\"{name}\",\"size\":{size},\"blocks\":{},\"bytes\":{bytes},\"compressed\":{compressed},\"round\":{round},\"attempt\":{attempt},\"native_mbps\":{native_mbps},\"snap_mbps\":{snap_mbps},\"ratio\":{ratio},\"native_ns\":{native_ns},\"snap_ns\":{snap_ns},\"added_ns\":{added_ns},\"accepted\":{accepted},\"native_seconds\":{ours:?},\"snap_seconds\":{theirs:?}}}", data.len());
+    accepted
 }
 
 fn main() {
@@ -95,7 +106,7 @@ fn main() {
             continue;
         }
         for round in 0..2 {
-            if benchmark(&name, &data, round, 0) < 0.5 {
+            if !benchmark(&name, &data, round, 0) {
                 benchmark(&name, &data, round, 1);
             }
         }
