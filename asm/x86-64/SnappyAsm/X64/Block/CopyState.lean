@@ -32,4 +32,13 @@ theorem loaded_low_dword (g : Reg64s) (value : BitVec 32) :
   simp [Nat.mod_eq_of_lt value.isLt,
     Nat.mod_eq_of_lt (show value.toNat < 2 ^ 64 by have := value.isLt; omega)]
 
+theorem loaded_low_half (g : Reg64s) (value : BitVec 16) :
+    (g.set64 .rax (value.zeroExtend 64)).get (.low .rax .W16) = value := by
+  simp only [Reg64s.set64, Reg64s.get, Reg64s.get64, Reg.base, Reg.offset,
+    BitVec.take, BitVec.drop]
+  change ((value.zeroExtend 64).extractLsb' 0 64).extractLsb' 0 16 = value
+  apply BitVec.eq_of_toNat_eq
+  simp [Nat.mod_eq_of_lt value.isLt,
+    Nat.mod_eq_of_lt (show value.toNat < 2 ^ 64 by have := value.isLt; omega)]
+
 end SnappyAsm.X64.Block

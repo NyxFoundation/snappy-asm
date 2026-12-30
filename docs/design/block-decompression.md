@@ -187,8 +187,9 @@ assumes a valid compressed block or a successful return.
 
 Literal copying uses eight unaligned 16-byte SSE2 moves per 128-byte group,
 then scalar words. Final spans of 8–15 bytes use overlapping first/last 8-byte
-moves; spans of 4–7 use first/last 4-byte moves. Remaining spans below four use
-byte copying. All reads and writes stay within the current tag.
+moves; spans of 4–7 use first/last 4-byte moves, and spans of 2–3 use
+first/last 2-byte moves. Zero or one remaining byte finishes directly, without
+re-entering a byte loop. All reads and writes stay within the current tag.
 `movdqu` uses baseline x86-64 SSE2 and caller-save XMM0, with no extra memory
 alignment or CPU feature predicate. The System V ABI's caller-save rule is
 specified in the [AMD64 ABI](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex).

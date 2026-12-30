@@ -52,39 +52,39 @@ reported in the PR; these local figures alone do not establish CI success.
 
 | Class | Round 0 ratio | Round 1 ratio | Native MB/s, round 0 | snap MB/s, round 0 |
 | --- | ---: | ---: | ---: | ---: |
-| google-alice29.txt-4096 | 0.556 | 0.554 | 1241 | 2233 |
-| google-alice29.txt-65536 | 0.584 | 0.580 | 1020 | 1745 |
-| google-asyoulik.txt-4096 | 0.543 | 0.536 | 1298 | 2391 |
-| google-asyoulik.txt-65536 | 0.604 | 0.604 | 976 | 1615 |
-| google-lcet10.txt-4096 | 0.540 | 0.541 | 1359 | 2515 |
-| google-lcet10.txt-65536 | 0.526 | 0.533 | 946 | 1797 |
-| google-plrabn12.txt-4096 | 0.576 | 0.576 | 1250 | 2171 |
-| google-plrabn12.txt-65536 | 0.559 | 0.566 | 816 | 1460 |
-| google-urls.10K-4096 | 0.887 | 0.907 | 5603 | 6313 |
-| google-urls.10K-65536 | 0.606 | 0.605 | 1685 | 2781 |
-| google-kppkn.gtb-4096 | 0.690 | 0.696 | 1392 | 2017 |
-| google-kppkn.gtb-65536 | 0.684 | 0.682 | 1393 | 2037 |
-| google-html_x_4-4096 | 0.890 | 0.875 | 5784 | 6497 |
-| google-html_x_4-65536 | 0.651 | 0.644 | 3471 | 5328 |
-| google-geo.protodata-4096 | 0.886 | 0.894 | 6903 | 7791 |
-| google-geo.protodata-65536 | 0.768 | 0.784 | 6326 | 8236 |
-| google-paper-100k.pdf-4096 | 0.872 | 0.874 | 26396 | 30258 |
-| google-paper-100k.pdf-65536 | 0.884 | 0.894 | 39905 | 45119 |
-| google-fireworks.jpeg-4096 | 0.794 | 0.793 | 67742 | 85306 |
-| google-fireworks.jpeg-65536 | 0.923 | 0.921 | 58450 | 63304 |
-| google-html-4096 | 0.896 | 0.878 | 5964 | 6658 |
-| google-html-65536 | 0.762 | 0.756 | 4639 | 6084 |
-| ssz-signed-block | 0.609 | 0.608 | 2914 | 4785 |
-| ssz-vote | 1.331 | 1.306 | 9851 | 7399 |
-| ssz-column-46k | 0.790 | 0.787 | 6449 | 8161 |
-| incompressible-16 | 0.593 | 0.601 | 1487 | 2508 |
-| incompressible-100 | 0.593 | 0.579 | 6887 | 11615 |
-| incompressible-1024 | 0.854 | 0.845 | 47148 | 55200 |
-| incompressible-4096 | 0.759 | 0.764 | 66665 | 87806 |
-| incompressible-65536 | 0.939 | 0.928 | 59440 | 63278 |
-| repeat-1 | 5.560 | 5.491 | 15113 | 2718 |
-| repeat-3 | 0.831 | 0.828 | 2140 | 2574 |
-| repeat-7 | 0.743 | 0.742 | 2340 | 3148 |
+| google-alice29.txt-4096 | 0.602 | 0.605 | 1363 | 2266 |
+| google-alice29.txt-65536 | 0.622 | 0.618 | 1087 | 1747 |
+| google-asyoulik.txt-4096 | 0.593 | 0.583 | 1414 | 2384 |
+| google-asyoulik.txt-65536 | 0.640 | 0.633 | 1040 | 1624 |
+| google-lcet10.txt-4096 | 0.585 | 0.584 | 1463 | 2500 |
+| google-lcet10.txt-65536 | 0.557 | 0.553 | 1010 | 1811 |
+| google-plrabn12.txt-4096 | 0.624 | 0.625 | 1353 | 2168 |
+| google-plrabn12.txt-65536 | 0.592 | 0.603 | 868 | 1467 |
+| google-urls.10K-4096 | 0.959 | 0.977 | 6132 | 6391 |
+| google-urls.10K-65536 | 0.630 | 0.628 | 1752 | 2780 |
+| google-kppkn.gtb-4096 | 0.746 | 0.742 | 1508 | 2022 |
+| google-kppkn.gtb-65536 | 0.709 | 0.704 | 1444 | 2038 |
+| google-html_x_4-4096 | 0.935 | 0.954 | 6068 | 6490 |
+| google-html_x_4-65536 | 0.660 | 0.660 | 3538 | 5363 |
+| google-geo.protodata-4096 | 0.939 | 0.942 | 7303 | 7779 |
+| google-geo.protodata-65536 | 0.799 | 0.805 | 6600 | 8260 |
+| google-paper-100k.pdf-4096 | 0.931 | 0.928 | 28448 | 30567 |
+| google-paper-100k.pdf-65536 | 0.897 | 0.905 | 40371 | 45020 |
+| google-fireworks.jpeg-4096 | 0.776 | 0.771 | 66920 | 86217 |
+| google-fireworks.jpeg-65536 | 0.923 | 0.919 | 58998 | 63938 |
+| google-html-4096 | 0.947 | 0.927 | 6238 | 6588 |
+| google-html-65536 | 0.798 | 0.806 | 4846 | 6069 |
+| ssz-signed-block | 0.631 | 0.620 | 3030 | 4803 |
+| ssz-vote | 1.314 | 1.336 | 9662 | 7350 |
+| ssz-column-46k | 0.862 | 0.869 | 7033 | 8160 |
+| incompressible-16 | 0.591 | 0.597 | 1549 | 2622 |
+| incompressible-100 | 0.599 | 0.606 | 7258 | 12110 |
+| incompressible-1024 | 0.884 | 0.882 | 52230 | 59068 |
+| incompressible-4096 | 0.751 | 0.757 | 69405 | 92459 |
+| incompressible-65536 | 0.933 | 0.924 | 58900 | 63147 |
+| repeat-1 | 5.521 | 5.553 | 15122 | 2739 |
+| repeat-3 | 0.838 | 0.832 | 2169 | 2588 |
+| repeat-7 | 0.744 | 0.745 | 2339 | 3145 |
 
 ## Review-driven before/after results
 
@@ -94,8 +94,9 @@ copies raised those to 0.560–0.561 and 0.604–0.605 in the diagnostic run.
 The two stores cover exactly the remaining tag span. For 8–15 bytes they are
 8-byte stores, and for 4–7 bytes they are 4-byte stores. The latter read of a
 backreference may see the first store; `overlap_source` proves that it still
-matches the sequential Snappy specification. Spans below four retain byte
-copying; small-offset seed expansion and offset-one fills remain separate.
+matches the sequential Snappy specification. Spans of 2–3 use the same
+construction with two-byte stores; zero or one byte finishes directly.
+Small-offset seed expansion and offset-one fills remain separate.
 
 The first full varied-corpus run still failed on incompressible 4 KiB input
 (0.458–0.461) and 4 KiB JPEG windows (0.474–0.476). Simply unrolling scalar
@@ -111,6 +112,25 @@ Internal saved-state projections permit caller-save XMM0 to change. The
 public all-input theorem types, SysV return guarantee, memory ownership and
 exact rejected-prefix contract remain unchanged. The kernel replays these
 new proofs in the same mandatory CI job.
+
+## CI follow-up for narrow tails
+
+Revision `b6beece` passed every correctness, audit, kernel and native CI check,
+but the first Alice 4 KiB round failed the unchanged speed gate on AMD EPYC
+9V74: 0.465 initially and 0.468 on its single retry. The other 65 class/round
+conditions passed. The [failed run](https://github.com/NyxFoundation/snappy-asm/actions/runs/52837819944)
+is retained as evidence; its local green measurements did not establish CI
+acceptance.
+
+The follow-up replaces remaining 2–3-byte loops with proved first/last halfword
+copies and gives 0–1-byte tails a direct finish. On the local Alice diagnostic,
+the old first/last 8-/4-byte implementation reached 0.554–0.556 at 4 KiB;
+adding halfword tails reached 0.568 and the direct singleton finish reached
+0.574–0.575. These diagnostics motivate the change, not a relaxation of the
+full varied-corpus gate. The full follow-up local run passed all 66 conditions, with a minimum ratio
+of 0.553; its figures are in the table above. CI acceptance is reported in
+the PR after publication. The exact error-output and all-input theorem
+contracts remain unchanged.
 
 ## Short-offset optimization
 

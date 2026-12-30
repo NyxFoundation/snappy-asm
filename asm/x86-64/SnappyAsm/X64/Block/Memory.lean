@@ -71,4 +71,9 @@ theorem dword_bytes (bytes : List UInt8) (len : bytes.length = 4) :
   rw [BitVec.toInt_ofInt]
   exact Int.toBytes_bmod_ofBytes 4 bytes len
 
+theorem half_bytes (bytes : List UInt8) (len : bytes.length = 2) :
+    Int.toBytes 2 (BitVec.ofInt 16 (Int.ofBytes bytes)).toInt = bytes := by
+  rw [BitVec.toInt_ofInt]
+  exact Int.toBytes_bmod_ofBytes 2 bytes len
+
 end SnappyAsm.X64.Block

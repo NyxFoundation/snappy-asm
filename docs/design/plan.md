@@ -95,7 +95,7 @@ boundary and every successful-output guarantee.
 Unit 2 now delivers both `block-length` and `decompress-block`, with the full
 all-input machine proofs composed from stages 2a–2c in a single stacked PR.
 The native implementation uses bounded 128-byte SSE2 literal groups, overlapping
-8-/4-byte literal and wide-copy tails, ordinary word
+8-/4-/2-byte literal and wide-copy tails, direct singleton completion, ordinary word
 backreferences, a proved periodic expansion for offsets 2–7, and a repeated-byte
 word fill for offset 1. The original exact completed-prefix rejection policy
 is retained. Independent raw references, native guard/ABI tests and the two

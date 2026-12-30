@@ -167,7 +167,7 @@ def literalFinish : Program :=
    ins (.mov (.reg .rax) (.mem (at_ .rsi (-8)))),
    ins (.mov (.mem (at_ .r8 (-8))) (.reg .rax)),
    ins (.mov (.reg .r11) (.imm (.int64 0))), jump "loop",
-   mark "literal_finish4", ins (.cmp (.reg .r11) (.imm (.int64 4))), branch .c "literal_tail",
+   mark "literal_finish4", ins (.cmp (.reg .r11) (.imm (.int64 4))), branch .c "literal_finish2",
    mov32 .rax (at_ .rsi 0),
    .instr (.regular .W64 .W32 (.mov (.mem (at_ .r8 0)) (.reg (.low .rax .W32)))),
    ins (.add (.reg .rsi) (.reg .r11)), ins (.add (.reg .r8) (.reg .r11)),
@@ -187,7 +187,7 @@ def backrefFinish : Program :=
    ins (.mov (.reg .rax) (.mem (at_ .rax (-8)))),
    ins (.mov (.mem (at_ .r8 (-8))) (.reg .rax)),
    ins (.mov (.reg .r11) (.imm (.int64 0))), jump "loop",
-   mark "copy_finish4", ins (.cmp (.reg .r11) (.imm (.int64 4))), branch .c "copy_tail",
+   mark "copy_finish4", ins (.cmp (.reg .r11) (.imm (.int64 4))), branch .c "copy_finish2",
    ins (.mov (.reg .rax) (.reg .r8)), ins (.sub (.reg .rax) (.reg .rcx)),
    mov32 .rax (at_ .rax 0),
    .instr (.regular .W64 .W32 (.mov (.mem (at_ .r8 0)) (.reg (.low .rax .W32)))),
@@ -197,8 +197,42 @@ def backrefFinish : Program :=
    .instr (.regular .W64 .W32 (.mov (.mem (at_ .r8 (-4))) (.reg (.low .rax .W32)))),
    ins (.mov (.reg .r11) (.imm (.int64 0))), jump "loop"]
 
+def literalFinish2 : Program :=
+  [mark "literal_finish2", ins (.cmp (.reg .r11) (.imm (.int64 2))), branch .c "literal_one",
+   ins (.movzx (w' := .W16) (.reg .rax) (.mem (at_ .rsi 0))),
+   .instr (.regular .W64 .W16 (.mov (.mem (at_ .r8 0)) (.reg (.low .rax .W16)))),
+   ins (.add (.reg .rsi) (.reg .r11)), ins (.add (.reg .r8) (.reg .r11)),
+   ins (.movzx (w' := .W16) (.reg .rax) (.mem (at_ .rsi (-2)))),
+   .instr (.regular .W64 .W16 (.mov (.mem (at_ .r8 (-2))) (.reg (.low .rax .W16)))),
+   ins (.mov (.reg .r11) (.imm (.int64 0))), jump "loop"]
+
+def backrefFinish2 : Program :=
+  [mark "copy_finish2", ins (.cmp (.reg .r11) (.imm (.int64 2))), branch .c "copy_one",
+   ins (.mov (.reg .rax) (.reg .r8)), ins (.sub (.reg .rax) (.reg .rcx)),
+   ins (.movzx (w' := .W16) (.reg .rax) (.mem (at_ .rax 0))),
+   .instr (.regular .W64 .W16 (.mov (.mem (at_ .r8 0)) (.reg (.low .rax .W16)))),
+   ins (.add (.reg .r8) (.reg .r11)),
+   ins (.mov (.reg .rax) (.reg .r8)), ins (.sub (.reg .rax) (.reg .rcx)),
+   ins (.movzx (w' := .W16) (.reg .rax) (.mem (at_ .rax (-2)))),
+   .instr (.regular .W64 .W16 (.mov (.mem (at_ .r8 (-2))) (.reg (.low .rax .W16)))),
+   ins (.mov (.reg .r11) (.imm (.int64 0))), jump "loop"]
+
+/-- Zero or one remaining byte finishes directly instead of re-entering a loop. -/
+def literalOne : Program :=
+  [mark "literal_one", ins (.cmp (.reg .r11) (.imm (.int64 0))), branch .z "loop",
+   ins (.movzx (w' := .W8) (.reg .rax) (.mem (at_ .rsi 0))), storeByte,
+   ins (.inc (.reg .rsi)), ins (.inc (.reg .r8)),
+   ins (.mov (.reg .r11) (.imm (.int64 0))), jump "loop"]
+
+def backrefOne : Program :=
+  [mark "copy_one", ins (.cmp (.reg .r11) (.imm (.int64 0))), branch .z "loop",
+   ins (.mov (.reg .rax) (.reg .r8)), ins (.sub (.reg .rax) (.reg .rcx)),
+   ins (.movzx (w' := .W8) (.reg .rax) (.mem (at_ .rax 0))), storeByte,
+   ins (.inc (.reg .r8)), ins (.mov (.reg .r11) (.imm (.int64 0))), jump "loop"]
+
 def program : Program :=
   preamble ++ setup ++ dispatch ++ literalLength ++ literalCopy ++ copyFields ++
-    shortCopy ++ backreferenceCopy ++ repeatCopy ++ finish ++ literalFinish ++ backrefFinish
+    shortCopy ++ backreferenceCopy ++ repeatCopy ++ finish ++ literalFinish ++ backrefFinish ++
+    literalFinish2 ++ backrefFinish2 ++ literalOne ++ backrefOne
 
 end SnappyAsm.X64.Block
