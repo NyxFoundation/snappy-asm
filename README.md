@@ -7,9 +7,28 @@ length query, and complete raw Snappy decompression. Every entry has total
 machine refinement, exact rejection behavior, memory ownership and System V
 return proofs. CRC uses a proved 16 KiB slicing table. Block copies use bounded
 128-byte literal groups using baseline SSE2, scalar word tails, and proved
-overlapping-copy paths. Complete framing and compression remain planned work.
+overlapping-copy paths. The Rust crate adds bounded asynchronous frame reading,
+allocation and safe FFI. Compression remains outside this crate.
 See the [frame primitives contract](docs/design/frame-primitives.md) and
 [raw-block contract](docs/design/block-decompression.md).
+
+The root Cargo package is `snappy-asm`. Consumers use a Cargo git dependency
+with an exact `rev` and call `snappy_asm::{block_length, decompress_block,
+read_framed, masked_crc32c, read_u24_le}`. Cargo assembles the same repository's
+committed `.s`; it never invokes Lean, downloads assembly, or maintains a
+second vendor/checksum set. See the [Rust integration contract](docs/design/rust-crate.md)
+for the API, provenance, target restriction and consumer validation.
+
+```sh
+cargo test --locked --all-targets
+cargo run --locked --example native_image
+python3 scripts/check_rust_image.py target/debug/examples/native_image
+python3 scripts/check_git_consumer.py
+```
+
+Verity integration is **on hold**: the owner chose Rust `snap` until the complete
+receive path is at least as fast as `snap` on every measured CPU. Publishing this
+crate does not change Verity or assert that performance condition is satisfied.
 
 ```sh
 lake build
@@ -38,7 +57,7 @@ same Lean `Program`. See the [implementation plan](docs/design/plan.md).
 The initial native target is x86-64 Linux with the GNU/System V ABI.
 Unsupported targets must fail explicitly. No Rust fallback is provided.
 Native checks require GCC, Clang, CMake, Git, Python 3.11+ and Rust/Cargo 1.97.1
-(only for the independent `snap` test oracle). The Google reference build uses a
+(for the Rust crate and independent `snap` test oracle). The Google reference build uses a
 fresh directory and downloads the pinned source commit. The release `.s` and
 C header need no Lean or Rust at integration time. CI repeats the build, audit, generation and native
 checks. CRC assembly is scalar and requires no SSE4.2 CRC extension. The block decoder

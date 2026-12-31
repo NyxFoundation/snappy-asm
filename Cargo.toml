@@ -1,0 +1,29 @@
+[package]
+name = "snappy-asm"
+description = "Proven Snappy primitives and bounded asynchronous frame decoding"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "MIT"
+repository = "https://github.com/NyxFoundation/snappy-asm"
+authors = ["Nyx Foundation"]
+publish = false
+links = "nyx_snappy_v1"
+
+[dependencies]
+futures = "=0.3.34"
+
+[build-dependencies]
+cc = "=1.4.4"
+
+[dev-dependencies]
+snap = "=1.1.2"
+
+[lints.rust]
+unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+manual_let_else = "warn"
+match_wildcard_for_single_variants = "warn"
