@@ -7,6 +7,12 @@ record its CPU model, and keep every sample, including regressions.
 `integers.py VERITY_REPOSITORY BUILD_DIRECTORY OUTPUT.json` archives three exact
 Verity revisions, adds the identical `integer_probe.rs` example only in temporary
 directories, and builds separate binaries with Rust 1.97.1 and locked dependencies.
+Each revision uses a separate Cargo target directory. Archive source timestamps
+can precede existing fingerprints: sharing a target can silently reuse the wrong
+workspace library. Before any timing, `nm` must show no native entries for Rust,
+decode only for #99, and decode plus encode for #100. Binary hashes and checked
+entry inventories are retained with the results. Earlier exploratory runs
+without this guard are invalid and must not be used as performance evidence.
 It measures canonical 1–10 byte u64 encode/decode and streaming decode, plus the
 public req/resp codec's request and response receive/send APIs. All three use the
 same Rust Snappy implementation and libp2p 0.57. The whole codec includes async

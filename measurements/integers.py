@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Measure pinned Verity public integer and req/resp APIs without changing Verity."""
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -28,14 +29,28 @@ def build(repository, directory):
         example = checkout / "crates/verity-p2p/examples/integer_probe.rs"
         example.parent.mkdir(exist_ok=True)
         example.write_bytes((ROOT / "measurements/integer_probe.rs").read_bytes())
-        env = dict(os.environ, CARGO_TARGET_DIR=str(directory / "target"), CARGO_BUILD_JOBS="2")
+        target = directory / f"target-{name}"
+        env = dict(os.environ, CARGO_TARGET_DIR=str(target), CARGO_BUILD_JOBS="2")
         subprocess.run(["cargo", "+1.97.1", "build", "--locked", "--release", "-p", "verity-p2p",
                         "--example", "integer_probe"], cwd=checkout, env=env, check=True)
         binary = directory / f"probe-{name}"
-        binary.write_bytes((directory / "target/release/examples/integer_probe").read_bytes())
+        binary.write_bytes((target / "release/examples/integer_probe").read_bytes())
         binary.chmod(0o755)
         binaries[name] = binary
     return binaries
+
+
+def validate_binaries(binaries):
+    expected = {"rust": set(), "decode": {"decode"}, "both": {"decode", "encode"}}
+    evidence = {}
+    for name, binary in binaries.items():
+        symbols = subprocess.check_output(["nm", str(binary)], text=True)
+        present = {operation for operation in ["decode", "encode"]
+                   if f" T nyx_p2p_v1_{operation}_varint\n" in symbols}
+        assert present == expected[name], f"incorrect native linkage for {name}: {present}"
+        evidence[name] = {"sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+                          "native_entries": sorted(present)}
+    return evidence
 
 
 def cpu():
@@ -56,6 +71,7 @@ def cases():
 
 
 def measure(binaries, output):
+    linkage = validate_binaries(binaries)
     affinity = min(os.sched_getaffinity(0))
     os.sched_setaffinity(0, {affinity})
     processes = {name: subprocess.Popen([str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -89,7 +105,7 @@ def measure(binaries, output):
         for process in processes.values():
             process.stdin.close()
             process.wait(timeout=20)
-    report = {"cpu": cpu(), "affinity": affinity, "revisions": REVISIONS, "rustc": subprocess.check_output(
+    report = {"cpu": cpu(), "affinity": affinity, "revisions": REVISIONS, "binaries": linkage, "rustc": subprocess.check_output(
         ["rustc", "+1.97.1", "--version"], text=True).strip(), "sampling": "100 alternating three-way samples after 8 warmups",
         "scope": "public req/resp codec with immediate in-memory async I/O; transport scheduling excluded",
         "acceptance": "every whole-path ratio >= 1.0", "accepted": all(r["path_accepted"] is not False for r in rows), "rows": rows}
