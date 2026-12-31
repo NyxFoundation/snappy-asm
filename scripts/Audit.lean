@@ -6,7 +6,7 @@ import Lean.Util.CollectAxioms
 
 open Kraken (WellFormedLayout)
 open Kraken.X64 Kraken.X64.Stack Kraken.X64.SysV
-open SnappyAsm.Spec SnappyAsm.X64 SnappyAsm.X64.Frame Std.ExtHashMap
+open SnappyAsm.Spec SnappyAsm.Spec.Block SnappyAsm.X64 SnappyAsm.X64.Frame Std.ExtHashMap
 
 set_option maxRecDepth 8192
 
@@ -98,6 +98,8 @@ def BlockLengthContract (P : Program) : Prop :=
         (Eq ((Block.Length.resultContext C B).At p) ⋆ (Eq (B.At (qwordAt C 10)) ⋆ R)) ra s t ∧
         t.regs.rax.toBitVec = .ofNat 64 (Block.Length.result B).1)
 
+/-- The output buffer keeps its bytes from the declared length on, and starts with the completed
+tags. After success it is exactly the decoded bytes and the old rest. -/
 def BlockContract (P : Program) : Prop :=
   ∀ [WellFormedLayout P]
     (C B output : List UInt8) (p : BitVec 64) (ra : Int64) (R : Mem 64 → Prop)
@@ -105,10 +107,30 @@ def BlockContract (P : Program) : Prop :=
     (_hO : output.length = (qwordAt C 13).toNat),
     (Kraken.Program.toExecutable P).ProcSpec ((Kraken.Program.toExecutable P).addrOf 0) ra
       (fun s => SysV.Call 0 (Eq (C.At p) ⋆ (Eq (B.At (qwordAt C 10)) ⋆
-        (Eq (output.At (qwordAt C 12)) ⋆ R))) ra s ∧ s.regs.rdi.toBitVec = p)
-      (fun s t => SysV.Ret 0 (Eq ((Block.resultContext C B).At p) ⋆
-        (Eq (B.At (qwordAt C 10)) ⋆ (Eq ((Block.resultOutput C B output).At (qwordAt C 12)) ⋆ R))) ra s t ∧
-        t.regs.rax.toBitVec = .ofNat 64 (SnappyAsm.Spec.Block.decode B (qwordAt C 13).toNat).status.code)
+        (Eq (output.At (qwordAt C 12)) ⋆
+          (Eq (tagTableBytes.At ((Kraken.Program.toExecutable P).addrOf 535).toBitVec) ⋆ R)))) ra s ∧
+        s.regs.rdi.toBitVec = p)
+      (fun s t => (∃ final,
+        (final.length = output.length ∧
+          final.take (decode B (qwordAt C 13).toNat).output.length =
+            (decode B (qwordAt C 13).toNat).output ∧
+          final.drop (writable B (qwordAt C 13).toNat) =
+            output.drop (writable B (qwordAt C 13).toNat) ∧
+          ((decode B (qwordAt C 13).toNat).status = .ok →
+            final = (decode B (qwordAt C 13).toNat).output ++
+              output.drop (decode B (qwordAt C 13).toNat).output.length)) ∧
+        SysV.Ret 0 (Eq ((Block.resultContext C B).At p) ⋆
+          (Eq (B.At (qwordAt C 10)) ⋆ (Eq (final.At (qwordAt C 12)) ⋆
+            (Eq (tagTableBytes.At ((Kraken.Program.toExecutable P).addrOf 535).toBitVec) ⋆ R))))
+          ra s t) ∧
+        t.regs.rax.toBitVec = .ofNat 64 (decode B (qwordAt C 13).toNat).status.code)
+
+theorem block_checked : BlockContract Block.program := by
+  intro layout C B output p ra R hC hB hO s call
+  refine eventually_weaken _ _ _ _ ?_ (Block.decompressBlock_spec C B output p ra R hC hB hO s call)
+  rintro st ⟨pc, ⟨final, decoded, returned⟩, status⟩
+  exact ⟨pc, ⟨final, ⟨decoded.size, decoded.produced, decoded.beyond, decoded.exact⟩, returned⟩,
+    status⟩
 
 structure CertifiedEntrypoint where
   entry : Exports.Entry
@@ -125,7 +147,7 @@ def certifiedEntrypoints : List CertifiedEntrypoint :=
      @CrcFold.copyCrc32c_spec⟩,
    ⟨("block-length", Block.Length.symbol, Block.Length.program), BlockLengthContract,
      @Block.Length.blockLength_spec⟩,
-   ⟨("decompress-block", Block.symbol, Block.program), BlockContract, @Block.decompressBlock_spec⟩]
+   ⟨("decompress-block", Block.symbol, Block.program), BlockContract, @block_checked⟩]
 
 -- Every emitted name/program has exactly the independently typed certificate above.
 example : Exports.entries = certifiedEntrypoints.map (·.entry) := rfl
@@ -202,12 +224,14 @@ example : Eventually (step1 lengthExe)
 
 example : Eventually (step1 blockExe)
     (fun st => st.pc = 32768 ∧ st.data.regs.rax.toBitVec = 0#64)
-    ⟨Concrete.state context input output, (blockExe).addrOf 0⟩ := by
-  refine eventually_weaken _ _ _ _ ?_ ((Block.decompressBlock_spec context input output 16#64 32768
-    (Concrete.frame input) (by decide) (by decide) (by decide)) _
-      ⟨block_call, Concrete.state_argument _ _ _⟩)
+    ⟨blockState blockContext block blockOutput tagTableBytes, (blockExe).addrOf 0⟩ := by
+  refine eventually_weaken _ _ _ _ ?_ ((Block.decompressBlock_spec blockContext block blockOutput
+    16#64 32768 blockFrame (by decide) (by decide) (by decide)) _
+      ⟨block_call, block_argument _ _ _ _⟩)
   rintro st ⟨pc, _, status⟩
-  exact ⟨pc, status.trans (by decide)⟩
+  refine ⟨pc, status.trans ?_⟩
+  rw [show (qwordAt blockContext 13).toNat = 208 by decide, block_result.1]
+  rfl
 end
 
 open Lean in

@@ -51,12 +51,12 @@ theorem copy_read4 (s : MachineData) (B : List UInt8) (p : BitVec 64)
 theorem copy1_guard (s : MachineData) :
     Eventually (step1 exe) (fun st => ∃ f,
       st.data = {s with status := f} ∧
-      st.pc = (exe).addrOf (if s.regs.rsi = s.regs.rdx then 291 else 148))
+      st.pc = (exe).addrOf (if s.regs.rsi = s.regs.rdx then 410 else 148))
       ⟨s, (exe).addrOf 145⟩ := by
   refine label_step rfl ?_
   refine cmp_step rfl rfl rfl ?_
   intro f hz hc
-  refine jz_step 291 rfl rfl hz ?_ ?_
+  refine jz_step 410 rfl rfl hz ?_ ?_
   · intro equal
     have equal' : s.regs.rsi = s.regs.rdx := UInt64.toBitVec_inj.mp equal
     exact Eventually.done _ ⟨f, rfl, by rw [ite_eq_left equal']⟩
@@ -69,7 +69,7 @@ theorem copy2_guard (s : MachineData) :
       st.data = {s with regs := {s.regs with rax := ⟨s.regs.rdx.toBitVec -
         s.regs.rsi.toBitVec⟩}, status := f} ∧
       st.pc = (exe).addrOf
-        (if (s.regs.rdx.toBitVec - s.regs.rsi.toBitVec).toNat < 2 then 291 else 162))
+        (if (s.regs.rdx.toBitVec - s.regs.rsi.toBitVec).toNat < 2 then 410 else 162))
       ⟨s, (exe).addrOf 157⟩ := by
   refine label_step rfl ?_
   refine move_step rfl rfl ?_
@@ -77,7 +77,7 @@ theorem copy2_guard (s : MachineData) :
   intro f1
   refine cmp_const_step rfl rfl rfl ?_
   intro f2 hz hc
-  refine jb_step 291 rfl rfl hc ?_ ?_
+  refine jb_step 410 rfl rfl hc ?_ ?_
   · intro short
     change (s.regs.rdx.toBitVec - s.regs.rsi.toBitVec).toNat < 2 at short
     exact Eventually.done _ ⟨f2, rfl, by rw [ite_eq_left short]⟩
@@ -90,7 +90,7 @@ theorem copy4_guard (s : MachineData) :
       st.data = {s with regs := {s.regs with rax := ⟨s.regs.rdx.toBitVec -
         s.regs.rsi.toBitVec⟩}, status := f} ∧
       st.pc = (exe).addrOf
-        (if (s.regs.rdx.toBitVec - s.regs.rsi.toBitVec).toNat < 4 then 291 else 171))
+        (if (s.regs.rdx.toBitVec - s.regs.rsi.toBitVec).toNat < 4 then 410 else 171))
       ⟨s, (exe).addrOf 166⟩ := by
   refine label_step rfl ?_
   refine move_step rfl rfl ?_
@@ -98,7 +98,7 @@ theorem copy4_guard (s : MachineData) :
   intro f1
   refine cmp_const_step rfl rfl rfl ?_
   intro f2 hz hc
-  refine jb_step 291 rfl rfl hc ?_ ?_
+  refine jb_step 410 rfl rfl hc ?_ ?_
   · intro short
     change (s.regs.rdx.toBitVec - s.regs.rsi.toBitVec).toNat < 4 at short
     exact Eventually.done _ ⟨f2, rfl, by rw [ite_eq_left short]⟩

@@ -23,7 +23,7 @@ theorem literal_guard (s : MachineData) :
       if s.regs.r11.toNat < 60 then st = ⟨{s with status := f}, (exe).addrOf 95⟩
       else st = ⟨literalExtendedState s f, (exe).addrOf
         (if (s.regs.rdx.toBitVec - s.regs.rsi.toBitVec).toNat <
-            (s.regs.r11.toBitVec - 59#64).toNat then 291 else 72)⟩)
+            (s.regs.r11.toBitVec - 59#64).toNat then 410 else 72)⟩)
       ⟨s, (exe).addrOf 64⟩ := by
   refine label_step rfl ?_
   refine cmp_const_step rfl rfl rfl ?_
@@ -41,7 +41,7 @@ theorem literal_guard (s : MachineData) :
     intro f2
     refine cmp_step rfl rfl rfl ?_
     intro f3 hz hc
-    refine jb_step 291 rfl rfl hc ?_ ?_
+    refine jb_step 410 rfl rfl hc ?_ ?_
     · intro short
       change (s.regs.rdx.toBitVec - s.regs.rsi.toBitVec).toNat <
         (s.regs.r11.toBitVec - 59#64).toNat at short

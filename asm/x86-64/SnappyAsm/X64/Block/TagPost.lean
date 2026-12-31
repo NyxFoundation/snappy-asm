@@ -13,7 +13,7 @@ local notation "exe" => Kraken.Program.toExecutable program
 def TagParsedPost (s : MachineData) (input : List UInt8) (st : MachineState) : Prop :=
   Length.varintSaved st.data = Length.varintSaved s ∧
   match readTag input with
-  | none => st.pc = (exe).addrOf 291
+  | none => st.pc = (exe).addrOf 410
   | some tag => st.pc = (exe).addrOf (if tag.literal then 95 else 174) ∧
     st.data.regs.r11.toBitVec = .ofNat 64 (if tag.literal then tag.length - 1 else tag.length) ∧
     (tag.literal = false → st.data.regs.rcx.toBitVec = .ofNat 64 tag.offset) ∧

@@ -144,7 +144,7 @@ addresses it without a dynamic relocation. The function symbol ends at the
 table and the table remains in `.text`. `check_table_image.py` extracts all
 16 KiB from both GCC and Clang C PIE/shared objects and Rust static-linked PIE
 executables built with fat LTO, compares them with
-`emit --crc-table`, checks section/segment write permissions and absence of
+`emit --table`, checks section/segment write permissions and absence of
 runtime relocations into or referring to our code/table, and checks the LEA
 address. It repeats byte comparison after loading, exercises the CRC in both
 link modes, requires writes to fault, and rejects a one-byte corruption of

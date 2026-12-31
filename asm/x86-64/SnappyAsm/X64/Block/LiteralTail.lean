@@ -13,7 +13,7 @@ local notation "exe" => Kraken.Program.toExecutable program
 
 def LiteralCopyPost (s : MachineData) (B head tail : List UInt8) (p q : BitVec 64)
     (R : Mem 64 → Prop) (offset count : Nat) (st : MachineState) : Prop :=
-  copySaved st.data = copySaved s ∧ st.pc = (exe).addrOf 49 ∧
+  copySaved st.data = copySaved s ∧ st.pc = (exe).addrOf 417 ∧
   (st.data.dmem =⋆ Eq (B.At p) ⋆
     (Eq ((head ++ (B.drop offset).take count ++ tail.drop count).At q) ⋆ R)) ∧
   st.data.regs.rsi.toBitVec = p + .ofNat 64 (offset + count) ∧

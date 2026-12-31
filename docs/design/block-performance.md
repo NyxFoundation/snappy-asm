@@ -18,7 +18,7 @@ multi-runner measurements **failed it on some CPUs**, as recorded below.
 These failures are retained; a policy change is not an implementation speedup.
 This gate visits varied blocks; the old
 repeated-single-block benchmark was insufficient and is superseded.
-The completed-prefix rejection contract remains unchanged. Host measurements
+Host measurements
 are not a hardware-independent performance guarantee; CI repeats the gate.
 
 ## Reproduction and method
@@ -55,7 +55,43 @@ CRC performance, coverage, proof and audit gates/exclusions are unchanged.
 Host: AMD Ryzen 9 PRO 8945HS, Linux 7.3.7, GCC 16.2.0, Rust 1.97.1.
 Speeds are decimal decoded MB/s, with warm allocated buffers.
 
-## Measurements
+## Fast path
+
+The decoder with [the fast path](block-decompression.md#fast-path) against the release
+before it, both measured by the gate's benchmark in one session on the 8945HS. The ratio is
+`snap`'s time divided by the decoder's, the better of two rounds; the decoder's
+nanoseconds per block are in brackets.
+
+| Blocks | snap ns | Before | After |
+| --- | ---: | ---: | ---: |
+| alice29, 4 KiB | 1,625 | 0.60 (3,056) | 1.19 (1,366) |
+| alice29, 64 KiB | 39,334 | 0.64 (61,454) | 1.54 (25,623) |
+| asyoulik, 4 KiB | 1,454 | 0.60 (2,862) | 1.07 (1,363) |
+| asyoulik, 64 KiB | 40,955 | 0.64 (64,432) | 1.48 (27,702) |
+| lcet10, 64 KiB | 38,795 | 0.59 (66,264) | 1.56 (24,805) |
+| plrabn12, 64 KiB | 45,454 | 0.59 (76,562) | 1.52 (29,877) |
+| urls.10K, 64 KiB | 24,181 | 0.63 (38,604) | 1.51 (16,054) |
+| kppkn.gtb, 64 KiB | 33,518 | 0.73 (46,017) | 1.22 (27,563) |
+| html_x_4, 64 KiB | 12,770 | 0.67 (19,105) | 1.31 (9,715) |
+| geo.protodata, 64 KiB | 8,232 | 0.77 (10,754) | 1.14 (7,224) |
+| paper-100k.pdf, 64 KiB | 1,531 | 0.89 (1,699) | 0.98 (1,569) |
+| fireworks.jpeg, 4 KiB | 48 | 0.77 (63) | 0.72 (66) |
+| Signed SSZ block, 64 KiB | 13,854 | 0.61 (22,519) | 1.20 (11,538) |
+| SSZ column, 46 KiB | 5,905 | 0.84 (7,015) | 1.09 (5,396) |
+| SSZ vote, 256 bytes | 36 | 1.49 (24) | 1.33 (27) |
+| Incompressible, 16 bytes | 7 | 0.63 (10) | 0.58 (11) |
+| Incompressible, 4 KiB | 46 | 0.74 (62) | 0.67 (69) |
+| Incompressible, 64 KiB | 1,093 | 0.93 (1,178) | 0.93 (1,180) |
+| Period 1, 64 KiB | 24,258 | 6.99 (3,451) | 6.79 (3,575) |
+| Period 3, 64 KiB | 25,337 | 0.82 (30,838) | 0.82 (31,071) |
+| Period 7, 64 KiB | 21,133 | 0.74 (28,474) | 0.73 (28,778) |
+
+Blocks with many short tags take less than half the time. A block that is one literal gains
+nothing and pays 1 to 7 ns for the longer way in and out. Copies two to fifteen bytes back still take
+the path for single tags, so repeats of period 3 and 7 are unchanged. A separate path for
+offsets 8 to 15 made captured messages slower and was left out.
+
+## Measurements before the fast path
 
 The complete table records each class independently. The final CI run is
 reported in the PR; these local figures alone do not establish CI success.
@@ -295,7 +331,7 @@ word loads therefore read already-produced bytes. The all-input machine proof
 uses `copyBack_period` to show equivalence to the original sequential copy.
 The first optimized comparison reached 0.738/0.735 for period 7; the final
 released-artifact measurement above confirms that improvement. Both versions
-preserve every output byte after the completed-tag prefix on rejection.
+preserved every output byte after the completed-tag prefix on rejection.
 
 
 ## Limits

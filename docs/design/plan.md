@@ -80,7 +80,7 @@ relative gate. Consumer integration remains a later unit.
 
 Unit 2's [approved raw block contract](block-decompression.md) includes a
 length-only entry for cap checking before allocation, all four tag forms,
-exact full-block acceptance and an explicit completed-prefix rejection policy.
+exact full-block acceptance and an explicit rejection policy.
 Its benchmark uses alternating 400-pair measurements. The owner revised the
 performance contract on 2026-12-31: decoded blocks of at least 4,096 bytes must
 reach 0.4 of pinned snap's throughput; smaller blocks may add at most 50 ns per
@@ -93,17 +93,18 @@ text/list/binary fixtures at 4 KiB and 64 KiB, synthetic signature-heavy SSZ
 blocks/votes/46 KiB columns, incompressible input, and short-period repetitions.
 Only a failing round is retried once; both attempts remain in the log. The
 caller must discard all error output; the safe Rust adapter must not return it.
-The owner allows measured word-copy writeahead only with documented before/after
-timings and a matching error-contract update, preserving the declared-length
-boundary and every successful-output guarantee.
+The owner allowed writing past a tag only with documented before/after timings and a
+matching error-contract update, preserving the declared-length boundary and every
+successful-output guarantee. The decoder's
+[fast path](block-decompression.md#fast-path) does this.
 
 Unit 2 now delivers both `block-length` and `decompress-block`, with the full
 all-input machine proofs composed from stages 2a–2c in a single stacked PR.
 The native implementation uses bounded 128-byte SSE2 literal groups, overlapping
 8-/4-/2-byte literal and wide-copy tails, direct singleton completion, ordinary word
 backreferences, a proved periodic expansion for offsets 2–7, and a repeated-byte
-word fill for offset 1. The original exact completed-prefix rejection policy
-is retained. Independent raw references, native guard/ABI tests and the two
+word fill for offset 1. A fast path in front of these takes most tags of a long block.
+Independent raw references, native guard/ABI tests and the two
 public contract certificates are mandatory CI checks. Complete framing and
 consumer integration remain subsequent units.
 

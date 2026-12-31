@@ -45,7 +45,8 @@ uint64_t nyx_snappy_v1_block_length(nyx_snappy_context *ctx);
  * out: [10] status (0 success, 1 malformed, 2 insufficient capacity),
  *      [11] completed output bytes, [12] input length on success, zero on error.
  * Input, output, and context must be disjoint. Null buffers require zero length.
- * Every unused output byte is preserved. Discard all output on any error. */
+ * Output bytes past the length declared by the block are never changed. On an error the
+ * bytes before that length are unspecified after the completed ones: discard all output. */
 uint64_t nyx_snappy_v1_decompress_block(nyx_snappy_context *ctx);
 
 #ifdef __cplusplus

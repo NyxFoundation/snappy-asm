@@ -22,10 +22,13 @@ committed `.s`; it never invokes Lean, downloads assembly, or maintains a
 second vendor/checksum set. See the [Rust integration contract](docs/design/rust-crate.md)
 for the API, provenance, target restriction and consumer validation.
 
-**Performance:** this implementation is currently slower than Rust `snap` on
-representative large compressed data. Use `snap` when speed is the priority.
-For 64 KiB `alice29.txt` blocks, the complete framed reader delivered
-**0.5515–0.5595 times snap's throughput**, and raw decoding 0.5321–0.5587 times.
+**Performance:** raw block decoding is faster than Rust `snap` on large compressible
+blocks: 1.14 to 1.56 times its speed on 64 KiB of text, tables, markup and SSZ-shaped data
+on one Ryzen 9 PRO 8945HS ([measurements](docs/design/block-performance.md#fast-path)).
+The framed reader is still slower, because it uses the table checksum. Use `snap` when its
+speed is the priority. Before the decoder's fast path, for 64 KiB `alice29.txt` blocks, the
+complete framed reader delivered **0.5515–0.5595 times snap's throughput**, and raw
+decoding 0.5321–0.5587 times.
 These are four CI samples on EPYC 7763 and Xeon 6973P-C, Rust 1.97.1, using
 64 different blocks, alternating measurements and minimum times; small inputs
 can behave differently. [Measurements at 9be1db9](https://github.com/NyxFoundation/snappy-asm/actions/runs/52900920700)
