@@ -73,7 +73,7 @@ theorem literal_overlap2 (count : Nat) (s : MachineData) (B head tail : List UIn
   rw [last, ← dataLen, overlap_writes head tail data 2 (by omega) (by omega) (by omega)] at stored'
   rw [dataLen] at stored'
   refine const_step rfl rfl ?_
-  refine jump_step 49 rfl rfl ?_
+  refine jump_step 417 rfl rfl ?_
   dsimp only [stateOf, Reg64s.get64, Reg64s.set64]
   refine Eventually.done _ ⟨rfl, rfl, swap stored', ?_, ?_, rfl⟩
   · rw [input, remaining, BitVec.add_assoc p, ← BitVec.ofNat_add]

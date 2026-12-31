@@ -55,9 +55,9 @@ with capacity 80 and the output initialized to `aa`. snap modifies bytes
 reference promises a portable exact failure buffer. Differential tests must
 compare successful bytes and acceptance, not require identical error buffers.
 The directed cases are committed in `tests/x86-64/block_cases.py`. The native
-suite compares 73,063 cases against both references, checks our exact rejection
-prefix against the independent byte model, and compares 2,395 small cases with
-the executable Lean specification. `block_check.py` deliberately ignores the
+suite compares 85,164 cases against both references, checks the completed tags
+and the untouched bytes against an independent byte model, and compares 2,573
+cases with the executable Lean specification. `block_check.py` deliberately ignores the
 references' unspecified error buffers.
 
 ## API and acceptance rules
@@ -107,30 +107,25 @@ does not read into the following req/resp chunk.
 
 ## Rejection-buffer policy
 
-Retain exactly the output from fully validated, completed tags before the
-first error. A failing tag writes nothing; all output bytes after the completed
-prefix retain their entry values. Return that prefix length as produced bytes,
-but zero committed input length. A bad header or insufficient capacity leaves
-the entire output unchanged and reports zero produced bytes. If EOF reveals
-that the declared length was too large, preserve the completed prefix and
-reject. If trailing bytes follow a complete output, reject while retaining
-that output prefix. The caller must discard output on every rejection. The later safe Rust
-adapter must return only an error, never an output buffer or partial bytes,
-when the native status is nonzero.
+A rejected block keeps the output of its completed tags at the front of the buffer, and
+their length is returned as produced bytes with a zero committed input length. The bytes
+between them and the declared length are unspecified: the decoder may have written past a
+tag there. Every byte from the declared length on keeps its entry value, whatever the
+result. A bad header or insufficient capacity leaves the whole output unchanged and
+reports zero produced bytes. If EOF reveals that the declared length was too large, or
+trailing bytes follow a complete output, the block is rejected in the same way.
 
-This gives an exact all-input result and memory contract without a second
-validation pass or rollback buffer. It is intentionally stronger than the
-reference APIs' error-buffer behavior. Native comparisons check this contract
-against our executable specification; they compare error acceptance, not
-partial error-buffer identity, with the two references.
+Success leaves no room between the two: the produced bytes are the declared length, so
+the whole buffer is determined (`DecodedOutput.exact`).
 
-The owner permits a future measured relaxation only if word-copy writeahead
-is substantially faster: on rejection, bytes after the completed prefix but
-within the declared output length may be unspecified; bytes beyond the
-declared length must remain unchanged. Such a change must record before/after
-measurements in its PR and update the theorem and audited contract together.
-Success output guarantees must never weaken. The initial implementation uses
-the exact completed-prefix policy above.
+The caller must discard output on every rejection. The safe Rust API returns only an error
+then, never a buffer or partial bytes.
+
+The first releases kept every byte after the completed tags. The owner allowed this
+relaxation on 2026-12-31 if writing past a tag made decoding substantially faster. It does:
+[block-performance.md](block-performance.md#fast-path) has the numbers before and after.
+Comparisons with the two references cover acceptance and successful bytes, not the
+contents of a rejected buffer.
 
 ## Proof, delivery and performance obligations
 
@@ -189,9 +184,36 @@ The canonical machine contracts are
 `SnappyAsm.X64.Block.decompressBlock_spec`. They quantify over every owned
 input/output list, context and well-formed instruction layout, including empty
 input, malformed encodings and insufficient capacity. The decoder's result is
-`SnappyAsm.Spec.Block.decode`, with full output memory described by
-`outputBuffer`. Only ordinary memory/layout/SysV premises occur; neither theorem
-assumes a valid compressed block or a successful return.
+`SnappyAsm.Spec.Block.decode`. The output buffer satisfies `DecodedOutput`: it starts with
+the completed tags and is unchanged from the declared length on. After success it equals
+`outputBuffer`, the decoded bytes followed by the old rest. Only ordinary memory/layout/SysV
+premises occur; neither theorem assumes a valid compressed block or a successful return.
+The decoder's caller also owns the linked table of tag bytes, as for the CRC entries.
+
+### Fast path
+
+Every tag starts at the label `loop`. When at least 80 input bytes and 80 bytes of declared
+output are left, a 2 KiB table gives the tag's length, the part of its offset it holds and
+a mask for the bytes after it. Three kinds of tags are then taken whole:
+
+| Tag | Work |
+| --- | --- |
+| Literal up to 60 bytes, or a copy at least 16 bytes back | Source and next tag are chosen by two conditional moves; 32 bytes are copied, or 64 when the tag is longer than 32 |
+| Copy one byte back | The last byte is written 64 times |
+| Literal with a one-byte length, given 288 bytes on both sides | 128 bytes are copied, or 256 when it is longer than 128 |
+
+Every other tag, and every tag near an end of the block, goes to the path below, which
+writes exactly its bytes and rejects what is invalid. The fast path never rejects.
+
+It uses RBX and R12 to R15 besides the caller-saved registers. They wait in XMM1 to XMM5
+while the block is decoded, so no stack is used, and come back on both ways out
+(`Park.lean`). `tagFields_literal`, `tagFields_copy` and `other_tag` relate the table to
+`readTag` for all 256 tag bytes. `chunks_exec` proves the copying of any run of bytes in
+steps of sixteen; the literal, the pattern copied from the output and the repeated byte are
+instances. `fast_round` puts the kinds together, and `body_loop` runs either path for each
+tag, by induction over the remaining input.
+
+### Path for single tags
 
 Literal copying uses eight unaligned 16-byte SSE2 moves per 128-byte group,
 then scalar words. Final spans of 8–15 bytes use overlapping first/last 8-byte
@@ -202,17 +224,15 @@ re-entering a byte loop. All reads and writes stay within the current tag.
 alignment or CPU feature predicate. The System V ABI's caller-save rule is
 specified in the [AMD64 ABI](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex).
 The internal `wordSaved`, `copySaved`, `bodySaved`, and `abiSaved` projections
-erase XMM0. The two public theorem types, memory ownership premises, exact
-rejection-prefix guarantee and System V preservation are unchanged. Other
-leaves retain their stronger internal vector-preservation projections.
+erase the vector registers in use. Other leaves retain their stronger internal vector-preservation projections.
 `VectorMemory` proves the legacy SSE2 load/store steps directly from Kraken;
 `Overlap` proves the two-store coverage and backreference suffix identity.
 Backreferences use 8-byte loads only when their effective offset is at least
 8. For offsets 2–7, eight sequential bytes seed a larger period that is a
 multiple of the original offset; the periodic-copy theorem proves equality
 with the original evolving-output specification. Offset 1 broadcasts the last
-byte to a word. Every path writes exactly its validated tag length, including
-the tail. No writeahead or rejection-contract relaxation is used.
+byte to a word. Every one of these writes exactly its validated tag length, including
+the tail.
 
 The five-byte preamble machinery under `Block/Length/` adapts Nyx's own
 `asm/x86-64/Libp2pAsm/X64/Varint/` at public p2p-asm commit
@@ -228,17 +248,51 @@ Other raw-block specifications and proofs were written for this unit.
 The initial goldilocks-asm/common-step provenance remains in
 [frame-primitives.md](frame-primitives.md#provenance-and-integration-boundary).
 
-The model/printer/assembler/linker/loader trust boundary is unchanged. There
-is no new external constant table, instruction extension or proof axiom.
+The model/printer/assembler/linker/loader trust boundary is that of the CRC entries,
+including the premise that the linked table holds the emitted bytes. There
+is no instruction extension beyond SSE2 and no proof axiom.
+
+### Definitions under the contracts
+
+A final theorem can promise less without its text changing, when a definition it names gets
+weaker. `scripts/contracts.lock` therefore holds a hash of every declaration of this repository
+that a final statement or an audited contract reaches, for all seven entries: specifications,
+programs, `ProcSpec`, `writable` and everything they use. `Audit.lean` collects them from the
+elaborated theorems, and `check_contract_lock.py` fails when one is changed, added or removed.
+The definitions of Kraken and Lean are fixed by the revisions in the same file. After a
+deliberate change, `check_contract_lock.py --write` renews the file, and its difference shows a
+reviewer which definitions moved.
+
+The check is itself checked. Each of the 194 declarations is weakened in turn, a proposition to
+`True` for example, and the comparison has to name it. For every entry, one definition is also
+weakened in its source and compiled; four of these seven pass the rest of the audit.
+
+All repository definitions have to live in modules named `SnappyAsm`; `check_audit.py` refuses
+Lean files elsewhere, which the lock would not cover. The lock guards against mistakes. A change
+made to deceive it, for example a definition that shadows a function `Audit.lean` calls, is not
+excluded, because Lean code can run anything while it is checked. That is left to review.
+
+### The assembly is the proved program
+
+The emitter is compiled Lean, and `implemented_by`, `extern` or `csimp` can exchange what runs
+without changing what a definition means. So the emitter is not trusted. `scripts/Emitted.lean`
+reads each committed `.s` back, and the kernel computes that its lines are the printed directives
+of the program in the proved registry, table bytes included. The kernel does not know compiled
+code. What stays trusted is Kraken's printer as the meaning of a directive, and the assembler.
+`check_emitted.py` runs this for all seven files, and changes operands, table bytes, lines and
+names to see them rejected. One control prints another program behind `implemented_by`.
+
 Kernel replay independently checks all owned compiled declarations and the
 freshly compiled contract audit, including the concrete nonempty length and
 block calls. Audit negative controls remove or weaken both new final theorems,
 empty shared call/frame predicates, and register an unproved emitted Program.
 Generated artifacts come only from the certified source registry, including
-both new entries; all five Programs are printed twice and checked against the
+both entries; all Programs are printed twice and checked against the
 committed manifest. GCC and Clang tests use read-only input, guard pages at
 both ends of all spans, all eight input/output/context boundary placements,
-canaries, SysV probes, and five decoder-specific native mutations.
+canaries, SysV probes, and eighteen decoder mutations. Blocks of 160 tags of every kind,
+valid, cut and corrupted, and tags at every distance from either end exercise
+the fast path and each of its guards.
 
 Reproduce the new checks after the README's proof/build steps:
 

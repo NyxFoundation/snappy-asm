@@ -10,11 +10,6 @@ open Std.ExtHashMap
 set_option maxRecDepth 10000
 set_option maxHeartbeats 2000000
 
-theorem frameSaved_of_body {s t : MachineData}
-    (saved : bodySaved t = bodySaved s) : abiSaved t = abiSaved s := by
-  have h := congrArg abiSaved saved
-  exact h
-
 theorem frameSaved_of_length {s t : MachineData}
     (saved : Length.saved t = Length.saved s) : abiSaved t = abiSaved s := by
   have h := congrArg abiSaved saved

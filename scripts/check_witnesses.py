@@ -29,7 +29,7 @@ def reject_empty_call(lean, environment, temporary):
     result = run_lean(lean, environment, source, temporary / "src", library / module.with_suffix(".olean"))
     assert result.returncode == 0, result.stdout + result.stderr
     env = dict(environment, LEAN_PATH=str(library) + os.pathsep + environment["LEAN_PATH"])
-    for name in ("Frame/Concrete.lean", "Frame/CrcFold/Concrete.lean"):
+    for name in ("Frame/Concrete.lean", "Frame/CrcFold/Concrete.lean", "Block/Concrete.lean"):
         witness = ROOT / "asm/x86-64/SnappyAsm/X64" / name
         result = run_lean(lean, env, witness, ROOT / "asm/x86-64")
         output = result.stdout + result.stderr
@@ -50,17 +50,17 @@ def reject_empty_frame(lean, environment, temporary):
     print("Concrete call audit rejected an empty caller-frame definition")
 
 
-def reject_empty_copy_frame(lean, environment, temporary):
-    """The copying call must leave a satisfiable frame."""
-    original = (ROOT / "asm/x86-64/SnappyAsm/X64/Frame/CrcFold/Concrete.lean").read_text()
-    marker = "def copyFrame : Mem 64 → Prop := Eq (guard.At 17056#64)"
+def reject_empty_table_frame(lean, environment, temporary, module, name, address):
+    """A call with an output and a table must leave a satisfiable frame."""
+    original = (ROOT / "asm/x86-64/SnappyAsm/X64" / module).read_text()
+    marker = f"def {name} : Mem 64 → Prop := Eq (guard.At {address}#64)"
     assert original.count(marker) == 1
-    source = temporary / "CopyWitness.lean"
-    source.write_text(original.replace(marker, "def copyFrame : Mem 64 → Prop := fun _ => False"))
+    source = temporary / f"{name}Witness.lean"
+    source.write_text(original.replace(marker, f"def {name} : Mem 64 → Prop := fun _ => False"))
     result = run_lean(lean, environment, source, temporary)
     output = result.stdout + result.stderr
-    assert result.returncode != 0 and "copyFrame" in output, output
-    print("Concrete call audit rejected an empty frame of the copying call")
+    assert result.returncode != 0 and name in output, output
+    print(f"Concrete call audit rejected an empty {name}")
 
 
 def check_witnesses():
@@ -69,7 +69,10 @@ def check_witnesses():
         temporary = Path(directory)
         reject_empty_call(lean, environment, temporary)
         reject_empty_frame(lean, environment, temporary)
-        reject_empty_copy_frame(lean, environment, temporary)
+        reject_empty_table_frame(lean, environment, temporary,
+                                 "Frame/CrcFold/Concrete.lean", "copyFrame", 17056)
+        reject_empty_table_frame(lean, environment, temporary,
+                                 "Block/Concrete.lean", "blockFrame", 2734)
 
 
 if __name__ == "__main__":

@@ -45,6 +45,17 @@ static void preserved(const nyx_snappy_context *ctx, size_t capacity) {
     }
 }
 
+/* Where the unchanged part of the output starts: at the declared length once the header and
+ * the capacity are accepted, and at the front otherwise. */
+static size_t writable(const uint8_t *data, size_t size, size_t capacity) {
+    uint64_t value = 0;
+    for (size_t i = 0; i < 5 && i < size; ++i) {
+        value |= (uint64_t)(data[i] & 127) << (7 * i);
+        if (data[i] < 128) return value > UINT32_MAX || value > capacity ? 0 : (size_t)value;
+    }
+    return 0;
+}
+
 static void block_case(const uint8_t *data, size_t size, size_t capacity,
                        uint64_t status, const uint8_t *expected, size_t produced) {
     for (unsigned placement = 0; placement < 8; ++placement) {
@@ -61,7 +72,8 @@ static void block_case(const uint8_t *data, size_t size, size_t capacity,
         assert(ctx->words[12] == (status == 0 ? size : 0));
         preserved(ctx, capacity);
         if (produced) assert(memcmp(out.data, expected, produced) == 0);
-        for (size_t i = produced; i < capacity; ++i) assert(out.data[i] == 0xaa);
+        if (status == 0) assert(writable(data, size, capacity) == produced);
+        for (size_t i = writable(data, size, capacity); i < capacity; ++i) assert(out.data[i] == 0xaa);
         release(out); release(in); release(c);
     }
 }
@@ -126,6 +138,169 @@ static void copy_tests(void) {
     block_case(bad, sizeof(bad), 8, 1, prefix, 1);
 }
 
+enum { TAGS = 160 };
+struct block { uint8_t data[1 << 16], output[1 << 16]; size_t size, produced, ends[TAGS + 1], outputs[TAGS + 1]; };
+
+static uint32_t next(uint32_t *seed) {
+    *seed ^= *seed << 13;
+    *seed ^= *seed >> 17;
+    *seed ^= *seed << 5;
+    return *seed;
+}
+
+/* Many tags of every kind, so that most of them are far from both ends of the block. */
+static void mix(struct block *block, uint32_t seed) {
+    static uint8_t body[1 << 16];
+    size_t size = 0, produced = 0;
+    block->outputs[0] = 0;
+    for (size_t tag = 0; tag < TAGS; ++tag) {
+        block->ends[tag] = size;
+        const uint32_t pick = next(&seed) % 8, bits = next(&seed);
+        if (tag == 0 || pick < 3) {
+            size_t count = 1 + bits % 60;
+            if (pick == 1) {
+                count = 1 + bits % 256;
+                body[size++] = 240;
+                body[size++] = (uint8_t)(count - 1);
+            } else if (pick == 2) {
+                count = 1 + bits % 700;
+                body[size++] = 244;
+                body[size++] = (uint8_t)(count - 1);
+                body[size++] = (uint8_t)((count - 1) >> 8);
+            } else body[size++] = (uint8_t)((count - 1) << 2);
+            for (size_t i = 0; i < count; ++i) body[size++] = block->output[produced++] = (uint8_t)next(&seed);
+        } else {
+            const size_t near = 1 + bits % 20, far = 1 + bits % 2047;
+            size_t offset = pick == 3 ? 1 : pick < 6 ? near : far, count = 1 + next(&seed) % 64;
+            if (offset > produced) offset = 1 + offset % produced;
+            if (pick & 1) {
+                count = 4 + count % 8;
+                body[size++] = (uint8_t)(1 | (count - 4) << 2 | (offset >> 8) << 5);
+                body[size++] = (uint8_t)offset;
+            } else {
+                const unsigned width = pick == 6 && bits >> 31 ? 4 : 2;
+                body[size++] = (uint8_t)((count - 1) << 2 | (width == 4 ? 3 : 2));
+                for (unsigned i = 0; i < width; ++i) body[size++] = (uint8_t)(i < 2 ? offset >> (8 * i) : 0);
+            }
+            for (size_t i = 0; i < count; ++i, ++produced) block->output[produced] = block->output[produced - offset];
+        }
+        block->outputs[tag + 1] = produced;
+    }
+    block->ends[TAGS] = size;
+    const size_t header = varint(block->data, (uint32_t)produced);
+    memcpy(block->data + header, body, size);
+    for (size_t tag = 0; tag <= TAGS; ++tag) block->ends[tag] += header;
+    block->size = header + size;
+    block->produced = produced;
+}
+
+static void mixed_tests(void) {
+    static struct block block;
+    for (uint32_t seed = 1; seed <= 40; ++seed) {
+        mix(&block, seed * UINT32_C(2654435761));
+        block_case(block.data, block.size, block.produced, 0, block.output, block.produced);
+        block_case(block.data, block.size, block.produced + 9, 0, block.output, block.produced);
+        block_case(block.data, block.size, block.produced - 1, 2, NULL, 0);
+        /* Cut inside and between tags: the completed ones stay. */
+        for (size_t cut = 0; cut < 24; ++cut) {
+            const size_t size = block.ends[0] + (block.size - block.ends[0]) * cut / 24 + cut % 3;
+            size_t tag = 0;
+            while (tag < TAGS && block.ends[tag + 1] <= size) ++tag;
+            block_case(block.data, size, block.produced + cut % 2, 1, block.output, block.outputs[tag]);
+        }
+        /* A copy from before the output, in the middle. */
+        const size_t tag = TAGS / 2, at = block.ends[tag];
+        block.data[at] = 254;
+        block.data[at + 1] = block.data[at + 2] = 255;
+        block_case(block.data, block.size, block.produced, 1, block.output, block.outputs[tag]);
+    }
+}
+
+/* A literal, then `copies` copies of `count` bytes. Short copies leave much input with little
+ * output room, long ones the reverse, so each guard of the fast path is the one that stops it. */
+static void edge_tests(void) {
+    static uint8_t data[1024], expected[8192];
+    const size_t literals[] = {20, 60, 100, 130, 200, 256}, counts[] = {1, 2, 5, 33, 64};
+    for (size_t i = 0; i < 6; ++i) for (size_t j = 0; j < 5; ++j) for (size_t copies = 4; copies <= 100; copies += 8) {
+        const size_t first = 16, count = literals[i], total = first + count + copies * counts[j];
+        size_t size = varint(data, (uint32_t)total), produced = 0;
+        for (size_t k = 0; k < first + count; ++k) expected[k] = (uint8_t)(k * 7);
+        size += literal(data + size, expected, first);
+        if (count > 60) {
+            data[size++] = 240;
+            data[size++] = (uint8_t)(count - 1);
+        } else data[size++] = (uint8_t)((count - 1) << 2);
+        memcpy(data + size, expected + first, count);
+        size += count;
+        for (produced = first + count; produced < total; ++produced) expected[produced] = expected[produced - 17];
+        for (size_t k = 0; k < copies; ++k) {
+            data[size++] = (uint8_t)((counts[j] - 1) << 2 | 2);
+            data[size++] = 17;
+            data[size++] = 0;
+        }
+        block_case(data, size, total, 0, expected, total);
+    }
+}
+
+/* Every distance from the end at which a copy or literal of the fast path would still write
+ * past it: the output beyond the declared length, or the input beyond its last byte. Other tags
+ * and, for the output, bytes after the block keep the opposite end far away. */
+static void distance_tests(void) {
+    static uint8_t data[4096], expected[4096];
+    for (size_t left = 33; left <= 300; left += left < 80 ? 1 : 7) for (size_t shape = 0; shape < 8; ++shape) {
+        static const size_t literals[] = {61, 100, 129, 200, 256};
+        const size_t copy = shape < 3 ? 33 + shape * 15 : 0, count = copy ? copy : literals[shape - 3];
+        if (count > left) continue;
+        const size_t first = 40, total = first + left;
+        size_t size = varint(data, (uint32_t)total), produced = first;
+        for (size_t k = 0; k < first; ++k) expected[k] = (uint8_t)(k * 5);
+        size += literal(data + size, expected, first);
+        if (copy) {
+            data[size++] = (uint8_t)((count - 1) << 2 | 2);
+            data[size++] = 17;
+            data[size++] = 0;
+        } else {
+            data[size++] = 240;
+            data[size++] = (uint8_t)(count - 1);
+        }
+        for (size_t k = 0; k < count; ++k, ++produced) {
+            expected[produced] = copy ? expected[produced - 17] : (uint8_t)(k * 3);
+            if (!copy) data[size++] = expected[produced];
+        }
+        while (produced < total) {
+            data[size++] = 2;
+            data[size++] = 17;
+            data[size++] = 0;
+            expected[produced] = expected[produced - 17];
+            ++produced;
+        }
+        block_case(data, size, total, 0, expected, total);
+        memset(data + size, 0, 320);
+        block_case(data, size + 320, total, 1, expected, total);
+    }
+    for (size_t count = 33; count <= 256; ++count) for (size_t after = 0; after <= 8; ++after) {
+        if (count == 61) count = 129;
+        const size_t first = 40, total = first + count + 64 * after;
+        size_t size = varint(data, (uint32_t)total), produced = first + count;
+        for (size_t k = 0; k < produced; ++k) expected[k] = (uint8_t)(k * 5);
+        size += literal(data + size, expected, first);
+        if (count <= 60) size += literal(data + size, expected + first, count);
+        else {
+            data[size++] = 240;
+            data[size++] = (uint8_t)(count - 1);
+            memcpy(data + size, expected + first, count);
+            size += count;
+        }
+        for (; produced < total; ++produced) expected[produced] = expected[produced - 17];
+        for (size_t k = 0; k < after; ++k) {
+            data[size++] = 63 << 2 | 2;
+            data[size++] = 17;
+            data[size++] = 0;
+        }
+        block_case(data, size, total, 0, expected, total);
+    }
+}
+
 static void header_case(const uint8_t *bytes, size_t size, uint64_t status,
                         uint64_t value, uint64_t consumed) {
     for (unsigned placement = 0; placement < 4; ++placement) {
@@ -166,6 +341,9 @@ int main(void) {
     header_tests();
     literal_tests();
     copy_tests();
-    puts("Block native guard pages, readonly input, exact error tails and SysV checks passed");
+    mixed_tests();
+    edge_tests();
+    distance_tests();
+    puts("Block native guard pages, readonly input, unchanged bytes past the declared length and SysV checks passed");
     return 0;
 }

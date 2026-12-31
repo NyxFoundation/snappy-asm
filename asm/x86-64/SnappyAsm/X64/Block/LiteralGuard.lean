@@ -28,10 +28,10 @@ local notation "exe" => Kraken.Program.toExecutable program
 theorem literal_payload_guard (s : MachineData) :
     Eventually (step1 exe) (fun st => ∃ f,
       if s.regs.r10.toNat < (s.regs.r11.toBitVec + 1#64).toNat then
-        st = ⟨literalReadyState s f, (exe).addrOf 291⟩
+        st = ⟨literalReadyState s f, (exe).addrOf 410⟩
       else if (s.regs.rdx.toBitVec - s.regs.rsi.toBitVec).toNat <
           (s.regs.r11.toBitVec + 1#64).toNat then
-        st = ⟨literalPayloadState s f, (exe).addrOf 291⟩
+        st = ⟨literalPayloadState s f, (exe).addrOf 410⟩
       else st = ⟨literalAcceptedState s f, (exe).addrOf 104⟩)
       ⟨s, (exe).addrOf 95⟩ := by
   refine label_step rfl ?_
@@ -39,7 +39,7 @@ theorem literal_payload_guard (s : MachineData) :
   intro f1
   refine cmp_step rfl rfl rfl ?_
   intro f2 hz hc
-  refine jb_step 291 rfl rfl hc ?_ ?_
+  refine jb_step 410 rfl rfl hc ?_ ?_
   · intro short
     change s.regs.r10.toNat < (s.regs.r11.toBitVec + 1#64).toNat at short
     exact Eventually.done _ ⟨f2, by rw [ite_eq_left short]; rfl⟩
@@ -50,7 +50,7 @@ theorem literal_payload_guard (s : MachineData) :
     intro f3
     refine cmp_step rfl rfl rfl ?_
     intro f4 hz hc
-    refine jb_step 291 rfl rfl hc ?_ ?_
+    refine jb_step 410 rfl rfl hc ?_ ?_
     · intro short
       change (s.regs.rdx.toBitVec - s.regs.rsi.toBitVec).toNat <
         (s.regs.r11.toBitVec + 1#64).toNat at short

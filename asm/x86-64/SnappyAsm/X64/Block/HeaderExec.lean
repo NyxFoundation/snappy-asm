@@ -4,6 +4,7 @@ namespace SnappyAsm.X64.Block
 
 open Kraken.X64
 open Kraken (WellFormedLayout)
+set_option maxRecDepth 10000
 
 section
 variable [WellFormedLayout program]
@@ -12,7 +13,7 @@ local notation "exe" => Kraken.Program.toExecutable program
 theorem success_header_exec (s : MachineData) :
     Eventually (step1 exe)
       (fun st => Length.saved st.data = Length.saved s ∧
-        st.pc = (exe).addrOf 43 ∧
+        st.pc = (exe).addrOf 396 ∧
         st.data.regs.rsi = s.regs.rsi ∧ st.data.regs.rdx = s.regs.rdx ∧
         st.data.regs.r10 = s.regs.rax ∧
         st.data.regs.r11.toBitVec = s.regs.rsi.toBitVec - s.regs.r8.toBitVec)
@@ -23,7 +24,7 @@ theorem success_header_exec (s : MachineData) :
   refine sub_step rfl rfl ?_
   intro f
   refine const_step rfl rfl ?_
-  refine jump_step 43 rfl rfl ?_
+  refine jump_step 396 rfl rfl ?_
   exact Eventually.done _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 def HeaderPost (s : MachineData) (C B : List UInt8) (st : MachineState) : Prop :=
@@ -31,7 +32,7 @@ def HeaderPost (s : MachineData) (C B : List UInt8) (st : MachineState) : Prop :
   match SnappyAsm.Spec.Block.Length.decode B with
   | .error _ => st.pc = (exe).addrOf 34
   | .ok header =>
-    st.pc = (exe).addrOf 43 ∧
+    st.pc = (exe).addrOf 396 ∧
     st.data.regs.rsi.toBitVec = qwordAt C 10 + .ofNat 64 header.consumed ∧
     st.data.regs.rdx.toBitVec = qwordAt C 10 + .ofNat 64 B.length ∧
     st.data.regs.r10.toBitVec = .ofNat 64 header.value ∧

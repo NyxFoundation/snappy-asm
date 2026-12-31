@@ -12,36 +12,48 @@ def emitFunction (name : String) (program : Kraken.X64.Program) : String :=
      ".p2align 6", Kraken.X64.toATT program, s!".size {name}, .-{name}",
      ".section .note.GNU-stack,\"\",@progbits"] ++ "\n"
 
-/-- A program followed by the CRC table. Each object has its own table; only that of the table
-program is visible to other objects. -/
-def emitWithTable (name : String) (program : Kraken.X64.Program) (shared : Bool) : String :=
+/-- A table at the end of a released program: its symbol, its bytes, and whether other objects see
+it. Each object has its own table. -/
+structure Table where
+  symbol : String
+  bytes : List UInt8
+  shared : Bool := false
+
+/-- The programs that end in a table, by their symbols. -/
+def tables : List (String × Table) :=
+  [(Crc.symbol, ⟨Crc.tableSymbol, SnappyAsm.Spec.crcTableBytes, true⟩),
+   (CrcFold.symbol false, ⟨Crc.tableSymbol, SnappyAsm.Spec.crcTableBytes, false⟩),
+   (CrcFold.symbol true, ⟨Crc.tableSymbol, SnappyAsm.Spec.crcTableBytes, false⟩),
+   (SnappyAsm.X64.Block.symbol,
+     ⟨SnappyAsm.X64.Block.tagSymbol, SnappyAsm.Spec.Block.tagTableBytes, false⟩)]
+
+def emitWithTable (name : String) (program : Kraken.X64.Program) (table : Table) : String :=
   String.intercalate "\n"
     ([".text", s!".globl {name}", s!".type {name}, @function"] ++
-     (if shared then [s!".globl {Crc.tableSymbol}", s!".hidden {Crc.tableSymbol}"] else []) ++
-     [s!".type {Crc.tableSymbol}, @object", ".p2align 6", Kraken.X64.toATT program,
-      s!".size {name}, {Crc.tableSymbol}-{name}",
-      s!".size {Crc.tableSymbol}, {SnappyAsm.Spec.crcTableBytes.length}",
+     (if table.shared then [s!".globl {table.symbol}", s!".hidden {table.symbol}"] else []) ++
+     [s!".type {table.symbol}, @object", ".p2align 6", Kraken.X64.toATT program,
+      s!".size {name}, {table.symbol}-{name}",
+      s!".size {table.symbol}, {table.bytes.length}",
       ".section .note.GNU-stack,\"\",@progbits"]) ++ "\n"
-
-def tableSymbols : List String := [Crc.symbol, CrcFold.symbol false, CrcFold.symbol true]
 
 public def main (args : List String) : IO UInt32 := do
   match args with
   | ["--list"] => IO.println (String.intercalate "\n" (SnappyAsm.X64.Exports.entries.map (·.1))); return 0
-  | ["--crc-table"] =>
-    (← IO.getStdout).write ⟨SnappyAsm.Spec.crcTableBytes.toArray⟩
+  | ["--tables"] =>
+    IO.println (String.intercalate "\n" (tables.map fun (name, table) => s!"{name} {table.symbol}"))
     return 0
-  | ["--crc-table-symbols"] =>
-    IO.println (String.intercalate "\n" (Crc.tableSymbol :: tableSymbols))
-    return 0
+  | ["--table", name] =>
+    match tables.lookup name with
+    | some table => (← IO.getStdout).write ⟨table.bytes.toArray⟩; return 0
+    | none => IO.eprintln s!"no table: {name}"; return 1
   | [name] =>
     match SnappyAsm.X64.Exports.entries.find? (fun e => e.1 == name) with
     | some (_, symbol, program) =>
-      IO.print (if tableSymbols.contains symbol
-        then emitWithTable symbol program (symbol == Crc.symbol)
-        else emitFunction symbol program)
+      IO.print (match tables.lookup symbol with
+        | some table => emitWithTable symbol program table
+        | none => emitFunction symbol program)
       return 0
     | none => IO.eprintln s!"unknown entrypoint: {name}"; return 1
   | _ =>
-    IO.eprintln "usage: lake exe emit {--list|--crc-table|--crc-table-symbols|ENTRYPOINT}"
+    IO.eprintln "usage: lake exe emit {--list|--tables|--table SYMBOL|ENTRYPOINT}"
     return 1

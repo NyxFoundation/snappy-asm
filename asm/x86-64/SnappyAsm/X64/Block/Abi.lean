@@ -6,10 +6,12 @@ open Kraken.X64
 open Kraken.X64 Kraken.X64.Stack Kraken.X64.SysV
 open Std.ExtHashMap
 
-/-- The block leaf uses XMM0, a SysV caller-save register. The published
+/-- The block leaf uses vector registers, which SysV leaves to the caller. The published
 contract still preserves every SysV callee-save register and all owned bytes. -/
 def abiSaved (s : MachineData) : MachineData :=
-  {Frame.saved s with zmms := {s.zmms with zmm0 := zmmZero}}
+  {Frame.saved s with zmms := {s.zmms with
+    zmm0 := zmmZero, zmm1 := zmmZero, zmm2 := zmmZero, zmm3 := zmmZero, zmm4 := zmmZero,
+    zmm5 := zmmZero}}
 
 theorem ret_saved {s t u : MachineData} {R : Mem 64 → Prop} {ra : Int64}
     (h : abiSaved t = abiSaved s) (hr : SysV.Ret 0 R ra t u) : SysV.Ret 0 R ra s u := by

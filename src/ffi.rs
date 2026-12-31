@@ -85,7 +85,7 @@ pub(super) fn decode(bytes: &[u8], output: &mut [u8]) -> NativeResult {
     // SAFETY: Rust's shared input and exclusive initialized output establish
     // valid nonwrapping, disjoint spans, also disjoint from this local context
     // and the return address. Empty spans need no readable/writable byte. The
-    // proved leaf writes only completed output and result words, preserves all
+    // proved leaf writes only output bytes and result words, preserves all
     // other owned/caller memory and SysV state, and retains no pointer.
     let status = unsafe { nyx_snappy_v1_decompress_block(&mut context) };
     NativeResult {

@@ -17,7 +17,7 @@ theorem body_empty (fuel : Nat) (s : MachineData) (B head tail : List UInt8)
     (within : head.length ≤ declared) (declaredBound : declared < 2 ^ 32)
     (regs : BodyRegisters s p q B.length head.length declared B.length)
     (hm : s.dmem =⋆ Eq (B.At p) ⋆ (Eq ((head ++ tail).At q) ⋆ R)) :
-    Eventually (step1 exe) (BodyPost s B head tail p q R (decodeBody fuel [] declared head))
+    Eventually (step1 exe) (BodyPost s B head tail p q R declared (decodeBody fuel [] declared head))
       ⟨s, (exe).addrOf 49⟩ := by
   have equal : s.regs.rsi = s.regs.rdx := UInt64.toBitVec_inj.mp (regs.cursor.trans regs.finish.symm)
   have complete : s.regs.r10 = 0 ↔ head.length = declared := by
@@ -31,12 +31,17 @@ theorem body_empty (fuel : Nat) (s : MachineData) (B head tail : List UInt8)
   rw [ite_eq_left equal] at target
   dsimp only at target
   subst pc
-  refine eventually_weaken _ _ _ _ ?_ (body_end_guard {s with status := f})
+  refine eventually_trans _ _ _ _ (unpark_end {s with status := f}) ?_
+  rintro ⟨t, pc⟩ ⟨rfl, saved, back, memory, r8, _, r10⟩
+  refine eventually_weaken _ _ _ _ ?_ (body_end_guard t)
   rintro ⟨u, pc⟩ ⟨f', state, target⟩
   cases state
-  simp only [BodyPost, decodeBody_empty,
-    Nat.sub_self, List.drop_zero]
-  refine ⟨rfl, ?_, hm, regs.output⟩
+  simp only [BodyPost, decodeBody_empty]
+  refine ⟨saved, Unparked.of_body (t := {s with status := f}) rfl back, ?_, (congrArg UInt64.toBitVec r8).trans regs.output, tail,
+    Follows.refl head tail declared within, memory ▸ hm⟩
+  change pc = (exe).addrOf (if t.regs.r10 = 0 then 286 else 291) at target
+  dsimp only at r10
+  rw [r10] at target
   simp only [complete] at target
   by_cases done : head.length = declared <;> simpa [done] using target
 

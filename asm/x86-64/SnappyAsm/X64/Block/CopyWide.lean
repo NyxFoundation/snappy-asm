@@ -18,7 +18,7 @@ def copyWideState (s : MachineData) (f : StatusFlags) : MachineData :=
 theorem copy_wide_guard (width : Nat) (valid : width = 2 ∨ width = 4) (s : MachineData) :
     Eventually (step1 exe) (fun st => ∃ f,
       st.data = copyWideState s f ∧ st.pc = (exe).addrOf
-        (if (s.regs.rdx.toBitVec - s.regs.rsi.toBitVec).toNat < width then 291
+        (if (s.regs.rdx.toBitVec - s.regs.rsi.toBitVec).toNat < width then 410
          else if width = 2 then 162 else 171))
       ⟨s, (exe).addrOf (if width = 2 then 157 else 166)⟩ := by
   rcases valid with rfl | rfl

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the released raw decoder with Lean, snap, Google and an exact-prefix model."""
+"""Compare the released raw decoder with Lean, snap, Google and a completed-tag model."""
 
 import argparse
 import ctypes
@@ -36,15 +36,37 @@ def check(lib, data, cap):
     ctx = CONTEXT(*words)
     status = lib.nyx_snappy_test_abi(ctx, lib.nyx_snappy_v1_decompress_block)
     assert (status, ctx[10], ctx[11], ctx[12]) == (expected, expected, len(output), consumed), (data.hex(), cap)
-    assert dest.raw == b"\x66" + output + bytes([0xaa]) * (cap - len(output)) + b"OUTPUT-GUARD\0"
+    expected_header = header(data)
+    # A rejected body leaves the bytes between its completed tags and the declared length open.
+    written = expected_header[1] if expected != 2 and expected_header[0] == 0 else 0
+    assert dest.raw[:1 + len(output)] == b"\x66" + output
+    assert expected != 0 or written == len(output)
+    assert dest.raw[1 + written:] == bytes([0xaa]) * (cap - written) + b"OUTPUT-GUARD\0"
     assert source.raw == b"\x55" + data + b"INPUT-GUARD\0"
     assert all(ctx[i] == words[i] for i in range(32) if i not in (10, 11, 12))
     ctx = CONTEXT(*words)
-    expected_header = header(data)
     assert lib.nyx_snappy_test_abi(ctx, lib.nyx_snappy_v1_block_length) == expected_header[0]
     assert tuple(ctx[10:13]) == expected_header
     assert all(ctx[i] == words[i] for i in range(32) if i not in (10, 11, 12))
     assert source.raw == b"\x55" + data + b"INPUT-GUARD\0"
+
+
+def mixed(rng):
+    """A valid block of many tags, so that most of them are far from both ends."""
+    body, size = bytearray(), 0
+    for _ in range(rng.randrange(8, 120)):
+        kind = rng.randrange(6) if size else 0
+        if kind < 3:
+            count = rng.randrange(1, (61, 257, 700)[kind])
+            head = [((count - 1) << 2)] if kind == 0 else [236 + 4 * kind, *(count - 1).to_bytes(kind, "little")]
+            body += bytes(head) + rng.randbytes(count)
+        else:
+            offset = min(size, rng.choice([1, rng.randrange(1, 20), rng.randrange(1, 2048)]))
+            count = rng.randrange(4, 12) if kind == 3 else rng.randrange(1, 65)
+            body += (bytes([1 | (count - 4) << 2 | (offset >> 8) << 5, offset & 255]) if kind == 3 else
+                     bytes([(count - 1) << 2 | (kind - 2)]) + offset.to_bytes(2 * (kind - 3), "little"))
+        size += count
+    return varint(size) + bytes(body), size
 
 
 def corpus():
@@ -65,11 +87,17 @@ def corpus():
         if changed:
             changed[rng.randrange(len(changed))] = rng.randrange(256)
         samples.append((bytes(changed), min(cap, 256)))
+    for _ in range(3000):
+        data, size = mixed(rng)
+        changed = bytearray(data)
+        changed[rng.randrange(len(changed))] = rng.randrange(256)
+        samples += [(data, size), (data, size + rng.randrange(1, 9)), (bytes(changed), size + 8),
+                    (data[:rng.randrange(len(data))], size)]
     return samples
 
 
 def lean_differential(samples):
-    selected = [item for item in samples[::31] if len(item[0]) < 256]
+    selected = [item for item in samples[::31] if len(item[0]) < 4096]
     selected += [(data, cap) for _, cap, data in cases if len(data) < 256]
     payload = "".join(" ".join(map(str, [cap, *data])) + "\n" for data, cap in selected)
     process = subprocess.run([str(ROOT / ".lake/build/bin/oracle"), "--block"], input=payload,
@@ -135,7 +163,20 @@ def mutations(cc, assembly, directory):
         ("block-length", "$15", "$16", "header-overflow"),
         ("decompress-block", "movdqu %xmm0, (%r8)", "movdqu %xmm0, 1(%r8)", "vector-overrun"),
         ("decompress-block", "movq %rax, (%r8)", "movq %rax, 1(%r8)", "copy-overrun"),
-        ("decompress-block", ".Lsnappy_block_copy_ready:\n", ".Lsnappy_block_copy_ready:\nmovb $0, (%r8)\n", "error-write"),
+        ("decompress-block", ".Lsnappy_block_malformed:\n", ".Lsnappy_block_malformed:\nmovb $0, (%r8,%r10)\n", "rejection-overrun"),
+        ("decompress-block", "cmpq $80, %rax", "cmpq $1, %rax", "fast-input-guard"),
+        ("decompress-block", "cmpq $80, %r10", "cmpq $1, %r10", "fast-output-guard"),
+        ("decompress-block", "cmpq $80, %rax", "cmpq $63, %rax", "fast-input-guard-by-one"),
+        ("decompress-block", "cmpq $80, %r10", "cmpq $63, %r10", "fast-output-guard-by-one"),
+        ("decompress-block", "cmpq $288, %rax", "cmpq $257, %rax", "long-input-guard-by-one"),
+        ("decompress-block", "cmpq $288, %r10", "cmpq $255, %r10", "long-output-guard-by-one"),
+        ("decompress-block", "cmpq $288, %rax", "cmpq $80, %rax", "long-input-guard"),
+        ("decompress-block", "cmpq $288, %r10", "cmpq $80, %r10", "long-output-guard"),
+        ("decompress-block", "cmpq $16, %rcx", "cmpq $15, %rcx", "short-offset"),
+        ("decompress-block", "cmpq $33, %r11", "cmpq $34, %r11", "half-run"),
+        ("decompress-block", "cmpq $129, %r11", "cmpq $130, %r11", "half-literal"),
+        ("decompress-block", "movq %xmm5, %r15", "movq %xmm4, %r15", "parked-register"),
+        ("decompress-block", ".byte 16, 0, 1, 0", ".byte 16, 0, 2, 0", "tag-table"),
         ("decompress-block", "\nret\n", "\nmovq $0, %rbx\nret\n", "block-callee-clobber"),
         ("decompress-block", "\nret\n", "\nmovq $0, 8(%rdi)\nret\n", "block-context-clobber"),
     ]
@@ -177,7 +218,7 @@ def main():
         print(f"Pinned Google testdata: {len(upstream)} valid/capacity/malformed regressions")
         for data, cap in samples:
             check(lib, data, cap)
-        print(f"Block native: {len(samples)} exact-prefix, context, input and canary cases for both entries")
+        print(f"Block native: {len(samples)} completed-tag, untouched-rest, context, input and canary cases for both entries")
         lean_differential(samples)
         snap_differential(samples)
         google_differential(args.google_library, samples)

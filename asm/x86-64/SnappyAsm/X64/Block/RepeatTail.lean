@@ -13,7 +13,7 @@ local notation "exe" => Kraken.Program.toExecutable program
 
 def RepeatPost (s : MachineData) (head tail : List UInt8) (q : BitVec 64)
     (R : Mem 64 → Prop) (byte : UInt8) (count : Nat) (st : MachineState) : Prop :=
-  fillSaved st.data = fillSaved s ∧ st.pc = (exe).addrOf 49 ∧
+  fillSaved st.data = fillSaved s ∧ st.pc = (exe).addrOf 417 ∧
   (st.data.dmem =⋆ Eq ((head ++ List.replicate count byte ++ tail.drop count).At q) ⋆ R) ∧
   st.data.regs.r8.toBitVec = q + .ofNat 64 (head.length + count) ∧ st.data.regs.r11 = 0
 

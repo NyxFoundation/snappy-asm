@@ -89,7 +89,7 @@ theorem backref_overlap2 (count : Nat) (s : MachineData) (head tail : List UInt8
   change (m' =⋆ Eq ((head ++ copyPattern head offset count valid ++ tail.drop count).At q) ⋆ R) at stored'
   rw [← copyBack_pattern] at stored'
   refine const_step rfl rfl ?_
-  refine jump_step 49 rfl rfl ?_
+  refine jump_step 417 rfl rfl ?_
   dsimp only [stateOf, Reg64s.get64, Reg64s.set64]
   refine Eventually.done _ ⟨rfl, rfl, stored', ?_, rfl, rfl⟩
   rw [output, remaining, BitVec.add_assoc, ← BitVec.ofNat_add]

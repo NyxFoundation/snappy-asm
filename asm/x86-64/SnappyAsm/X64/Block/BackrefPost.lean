@@ -14,7 +14,7 @@ local notation "exe" => Kraken.Program.toExecutable program
 def BackrefPost (s : MachineData) (head tail : List UInt8) (q : BitVec 64)
     (R : Mem 64 → Prop) (offset count : Nat) (valid : 0 < offset ∧ offset ≤ head.length)
     (st : MachineState) : Prop :=
-  backSaved st.data = backSaved s ∧ st.pc = (exe).addrOf 49 ∧
+  backSaved st.data = backSaved s ∧ st.pc = (exe).addrOf 417 ∧
   (st.data.dmem =⋆ Eq ((copyBack count head offset valid ++ tail.drop count).At q) ⋆ R) ∧
   st.data.regs.r8.toBitVec = q + .ofNat 64 (head.length + count) ∧ st.data.regs.r11 = 0
 

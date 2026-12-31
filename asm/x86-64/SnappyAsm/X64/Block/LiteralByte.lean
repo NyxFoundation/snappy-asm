@@ -52,12 +52,12 @@ theorem literal_byte (s : MachineData) (B head tail : List UInt8) (old : UInt8)
 theorem literal_tail_guard (s : MachineData) :
     Eventually (step1 exe) (fun st => ∃ f,
       st.data = {s with status := f} ∧
-      st.pc = (exe).addrOf (if s.regs.r11 = 0 then 49 else 139))
+      st.pc = (exe).addrOf (if s.regs.r11 = 0 then 417 else 139))
       ⟨s, (exe).addrOf 136⟩ := by
   refine label_step rfl ?_
   refine cmp_const_step rfl rfl rfl ?_
   intro f hz hc
-  refine jz_step 49 rfl rfl hz ?_ ?_
+  refine jz_step 417 rfl rfl hz ?_ ?_
   · intro zero
     have zero' : s.regs.r11 = 0 := UInt64.toBitVec_inj.mp zero
     exact Eventually.done _ ⟨f, rfl, by rw [ite_eq_left zero']⟩

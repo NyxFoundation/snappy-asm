@@ -85,7 +85,7 @@ pub fn corpus(directory: &Path) -> Corpus {
             .collect();
         corpus.push((format!("incompressible-{length}"), blocks));
     }
-    for period in [1, 3, 7] {
+    for period in [1, 3, 7, 16] {
         let blocks = (0..64)
             .map(|block| {
                 let mut pattern: Vec<_> = (0..period).map(|_| random(&mut seed)).collect();

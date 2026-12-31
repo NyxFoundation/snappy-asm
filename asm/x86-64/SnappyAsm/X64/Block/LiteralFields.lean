@@ -17,7 +17,7 @@ def LiteralFieldsPost (s : MachineData) (upper : Nat) (rest : List UInt8)
     (st : MachineState) : Prop :=
   Length.varintSaved st.data = Length.varintSaved s ∧
   match literalFields upper rest with
-  | none => st.pc = (exe).addrOf 291
+  | none => st.pc = (exe).addrOf 410
   | some (value, count) => st.pc = (exe).addrOf 95 ∧
     st.data.regs.r11.toBitVec = .ofNat 64 value ∧
     st.data.regs.rsi.toBitVec = s.regs.rsi.toBitVec + .ofNat 64 count

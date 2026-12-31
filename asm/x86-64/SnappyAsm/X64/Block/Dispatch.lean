@@ -19,12 +19,12 @@ local notation "exe" => Kraken.Program.toExecutable program
 theorem dispatch_guard (s : MachineData) :
     Eventually (step1 exe) (fun st => ∃ f,
       st.data = { s with status := f } ∧
-      st.pc = (exe).addrOf (if s.regs.rsi = s.regs.rdx then 283 else 52))
+      st.pc = (exe).addrOf (if s.regs.rsi = s.regs.rdx then 403 else 52))
       ⟨s, (exe).addrOf 49⟩ := by
   refine label_step rfl ?_
   refine cmp_step rfl rfl rfl ?_
   intro f hz hc
-  refine jz_step 283 rfl rfl hz ?_ ?_
+  refine jz_step 403 rfl rfl hz ?_ ?_
   · intro equal
     have equal' : s.regs.rsi = s.regs.rdx := UInt64.toBitVec_inj.mp equal
     exact Eventually.done _ ⟨f, rfl, by rw [ite_eq_left equal']⟩

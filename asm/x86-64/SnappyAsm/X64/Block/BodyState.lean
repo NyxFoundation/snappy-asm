@@ -8,11 +8,13 @@ namespace SnappyAsm.X64.Block
 open Kraken.X64
 open Std.ExtHashMap
 
-/-- State retained across each tag, including the end and output-base registers;
-XMM0 is caller-save scratch for literal vectors. -/
+/-- State retained across each tag, including the end and output-base registers and the vector
+registers that hold the caller's RBX and R12 to R15. Those five and XMM0 are scratch. -/
 def bodySaved (s : MachineData) : MachineData :=
   {s with
-    regs := {s.regs with rax := 0, rcx := 0, rsi := 0, r8 := 0, r10 := 0, r11 := 0}
+    regs := {s.regs with
+      rax := 0, rbx := 0, rcx := 0, rsi := 0, r8 := 0, r10 := 0, r11 := 0, r12 := 0, r13 := 0,
+      r14 := 0, r15 := 0}
     status := .mk false false false false false false
     zmms := {s.zmms with zmm0 := zmmZero}
     dmem := ∅}

@@ -24,7 +24,7 @@ theorem literal_one (count : Nat) (s : MachineData) (B head tail : List UInt8)
   refine label_step rfl ?_
   refine cmp_const_step rfl rfl rfl ?_
   intro f hz hc
-  refine jz_step 49 rfl rfl hz ?_ ?_
+  refine jz_step 417 rfl rfl hz ?_ ?_
   · intro zero
     change s.regs.r11.toBitVec = 0#64 at zero
     have empty : count = 0 := by
@@ -63,7 +63,7 @@ theorem literal_one (count : Nat) (s : MachineData) (B head tail : List UInt8)
       refine inc_step rfl rfl ?_
       intro f2
       refine const_step rfl rfl ?_
-      refine jump_step 49 rfl rfl ?_
+      refine jump_step 417 rfl rfl ?_
       dsimp only [stateOf, Reg64s.get64, Reg64s.set64]
       refine Eventually.done _ ⟨rfl, rfl, ?_, ?_, ?_, rfl⟩
       · simpa only [List.drop_eq_getElem_cons (by omega : offset < B.length),
