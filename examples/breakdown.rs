@@ -76,45 +76,37 @@ fn inputs(size: usize, repeat: bool) -> Vec<Vec<u8>> {
         .collect()
 }
 
-fn measure(size: usize, repeat: bool) {
-    let data = inputs(size, repeat);
-    let wires: Vec<_> = data
-        .iter()
-        .map(|d| snap::raw::Encoder::new().compress_vec(d).unwrap())
-        .collect();
-    let names = [
-        "native-preallocated",
-        "snap-preallocated",
-        "native-allocating",
-        "snap-allocating",
-        "native-crc",
-        "native-length",
-        "snap-length",
-        "allocate-zero",
-        "memcpy",
-    ];
-    let mut output = vec![0; size];
-    for (wire, expected) in wires.iter().zip(&data) {
-        raw_native(wire, &mut output);
-        assert_eq!(&output, expected);
-    }
+const NAMES: [&str; 9] = [
+    "native-preallocated",
+    "snap-preallocated",
+    "native-allocating",
+    "snap-allocating",
+    "native-crc",
+    "native-length",
+    "snap-length",
+    "allocate-zero",
+    "memcpy",
+];
+
+fn samples(data: &[Vec<u8>], wires: &[Vec<u8>], output: &mut [u8]) -> Vec<Vec<f64>> {
+    let size = output.len();
     let calls = (262144 / size.max(1)).clamp(2, 8192);
-    let mut times = vec![Vec::new(); names.len()];
+    let mut times = vec![Vec::new(); NAMES.len()];
     for trial in 0..208 {
-        for slot in 0..names.len() {
+        for slot in 0..NAMES.len() {
             let index = if trial % 2 == 0 {
-                (slot + trial) % names.len()
+                (slot + trial) % NAMES.len()
             } else {
-                (names.len() - 1 - slot + trial) % names.len()
+                (NAMES.len() - 1 - slot + trial) % NAMES.len()
             };
             let start = Instant::now();
             for call in 0..calls {
                 let n = call % 64;
                 operation(
-                    names[index],
+                    NAMES[index],
                     black_box(&data[n]),
                     black_box(&wires[n]),
-                    black_box(&mut output),
+                    black_box(&mut *output),
                 );
             }
             if trial >= 8 {
@@ -122,7 +114,21 @@ fn measure(size: usize, repeat: bool) {
             }
         }
     }
-    for (name, mut samples) in names.into_iter().zip(times) {
+    times
+}
+
+fn measure(size: usize, repeat: bool) {
+    let data = inputs(size, repeat);
+    let wires: Vec<_> = data
+        .iter()
+        .map(|d| snap::raw::Encoder::new().compress_vec(d).unwrap())
+        .collect();
+    let mut output = vec![0; size];
+    for (wire, expected) in wires.iter().zip(&data) {
+        raw_native(wire, &mut output);
+        assert_eq!(&output, expected);
+    }
+    for (name, mut samples) in NAMES.into_iter().zip(samples(&data, &wires, &mut output)) {
         let raw = samples.clone();
         samples.sort_by(f64::total_cmp);
         println!(

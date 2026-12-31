@@ -19,6 +19,11 @@ committed `.s`; it never invokes Lean, downloads assembly, or maintains a
 second vendor/checksum set. See the [Rust integration contract](docs/design/rust-crate.md)
 for the API, provenance, target restriction and consumer validation.
 
+```toml
+[dependencies]
+snappy-asm = { git = "https://github.com/NyxFoundation/snappy-asm", rev = "d0da296f4bb94576dd5cefd387001f6e7e606f52" }
+```
+
 ```sh
 cargo test --locked --all-targets
 cargo run --locked --example native_image

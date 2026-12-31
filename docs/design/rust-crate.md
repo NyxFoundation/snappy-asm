@@ -84,7 +84,7 @@ responsibility. Success bytes and consumed positions match the baseline.
 Lean/Kraken proves only the native entries (all inputs, termination, exact
 results/rejection, memory ownership and SysV state). Rust framing, allocator,
 FFI address establishment, compiler, assembler/linker and CPU are outside those
-machine proofs. Kani checks five pure result validators; it does not execute
+machine proofs. Kani checks five pure result/accounting harnesses; it does not execute
 native assembly or prove asynchronous framing. The context remains fully
 initialized. Rust's live input/output borrows and stack allocation establish
 disjointness; the linked table must match the proved read-only table at the
