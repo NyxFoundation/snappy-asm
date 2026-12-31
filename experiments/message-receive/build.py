@@ -63,6 +63,8 @@ def compile_objects(directory):
         subprocess.run(['gcc', '-c', str(ROOT / f'asm/x86-64/generated/{name}.s'), '-o', str(proved[-1])], check=True)
     proved.append(directory / 'fast-decode-step.o')
     subprocess.run([*flags, '-DPROVED_CRC', '-DSTEP=fast_decode_receive_step', '-DDECODER=prototype_fast_decode', '-c', str(HERE / 'resume.c'), '-o', str(proved[-1])], check=True)
+    proved.append(directory / 'short-tail-step.o')
+    subprocess.run([*flags, '-DSTEP=short_tail_receive_step', '-DDECODER=prototype_fast_decode', '-c', str(HERE / 'resume.c'), '-o', str(proved[-1])], check=True)
     proved.append(directory / 'fast-decode.o')
     subprocess.run([*flags, '-c', str(HERE / 'fast-decode.s'), '-o', str(proved[-1])], check=True)
     folded = []

@@ -8,10 +8,13 @@ on:
         default: ''
       candidates:
         description: Names from bench.rs
-        default: resumable-fast-decode,resumable-proved-crc
+        default: resumable-fast-decode,scratch,scratch-short-tail
       input:
         description: cold, or warm to read each message into the cache before its clock starts
         default: cold
+      waits:
+        description: Any text makes the stream wait before every 4 KiB
+        default: ''
       placement_only:
         description: Only time the checksummed copy at every placement and trace one message
         type: boolean
@@ -80,6 +83,7 @@ jobs:
         env:
           CANDIDATES: ${{ inputs.candidates }}
           INPUT: ${{ inputs.input }}
+          WAITS: ${{ inputs.waits }}
         run: |
           python3 experiments/message-receive/resume_tests.py
           python3 experiments/receive-speed/crc_run.py "$RUNNER_TEMP/message-receive"

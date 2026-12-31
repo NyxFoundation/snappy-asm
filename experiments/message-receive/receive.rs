@@ -3,7 +3,7 @@
 //! Rust owns the stream, the buffers and the waiting. The native step only sees complete
 //! units: it says how many bytes it needs next, this module awaits exactly those, and
 //! calls it again. No pointer is held across an `await`.
-use std::io;
+use std::{io, pin::Pin, task::{Context, Poll}};
 use futures::{AsyncRead, AsyncReadExt};
 
 /// With `TRACE` set: cycles spent filling the input, growing the output and in the native
@@ -159,5 +159,78 @@ pub async fn receive_message<T: AsyncRead + Unpin>(io: &mut T, cap: usize, nativ
             NEED_INPUT => {}
             _ => return Err(invalid("native receive broke its contract")),
         }
+    }
+}
+
+thread_local! {
+    /// Input bytes on their way to the native step. Taken and put back within one poll, so a
+    /// waiting stream holds none of it; cleared when it first grows and never again.
+    static SCRATCH: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+/// `receive_message` without an input buffer of its own. What arrives within one poll goes
+/// from the scratch buffer of the thread straight to the step. Only when the stream has to
+/// wait in the middle of a unit are its bytes kept, exactly those that have arrived.
+pub async fn receive_scratch<T: AsyncRead + Unpin>(io: &mut T, cap: usize, native: Native) -> io::Result<Vec<u8>> {
+    let (mut state, mut held, mut output) = (Carried::new(cap), Vec::new(), Vec::new());
+    std::future::poll_fn(|cx| {
+        let mut scratch = SCRATCH.take();
+        let result = poll_units(io, cx, &mut state, &mut held, &mut output, &mut scratch, cap, native);
+        SCRATCH.set(scratch);
+        result
+    }).await?;
+    Ok(output)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn poll_units<T: AsyncRead + Unpin>(
+    io: &mut T, cx: &mut Context<'_>, state: &mut Carried, held: &mut Vec<u8>, output: &mut Vec<u8>,
+    scratch: &mut Vec<u8>, cap: usize, native: Native,
+) -> Poll<io::Result<()>> {
+    loop {
+        let count = state.need() as usize;
+        if count == 0 || count > MAX_BODY {
+            return Poll::Ready(Err(invalid("native receive broke its contract")));
+        }
+        if scratch.len() < count { scratch.resize(count, 0); }
+        let left = count - held.len();
+        let mut done = 0;
+        while done < left {
+            match Pin::new(&mut *io).poll_read(cx, &mut scratch[done..left]) {
+                Poll::Ready(Ok(0)) => return Poll::Ready(Err(io::ErrorKind::UnexpectedEof.into())),
+                Poll::Ready(Ok(read)) => done += read,
+                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+                Poll::Pending => {
+                    held.extend_from_slice(&scratch[..done]);
+                    return Poll::Pending;
+                }
+            }
+        }
+        let input = if held.is_empty() { &scratch[..count] } else {
+            held.extend_from_slice(&scratch[..left]);
+            &held[..]
+        };
+        let status = advance(state, native, input, output, cap)?;
+        held.clear();
+        if status == DONE { return Poll::Ready(Ok(())); }
+    }
+}
+
+/// One unit of input, with room made for its output when the step asks for it.
+fn advance(state: &mut Carried, native: Native, input: &[u8], output: &mut Vec<u8>, cap: usize) -> io::Result<u64> {
+    let mut status = state.step(native, input, output)?;
+    if status == NEED_OUTPUT {
+        let total = state.need() as usize;
+        if total <= output.capacity() || total > cap {
+            return Err(invalid("native receive broke its contract"));
+        }
+        let declared = state.0[2] as usize;
+        let capacity = total.saturating_mul(2).min(declared.max(total));
+        output.try_reserve_exact(capacity - output.len()).map_err(io::Error::other)?;
+        status = state.step(native, input, output)?;
+    }
+    match status {
+        DONE | NEED_INPUT => Ok(status),
+        _ => Err(invalid("native receive broke its contract")),
     }
 }

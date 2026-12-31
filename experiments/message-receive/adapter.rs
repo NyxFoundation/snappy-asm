@@ -8,10 +8,17 @@ use verity_p2p::beacon::{Chunk, MetaData, Protocol, Response, Status};
 pub struct Reader<'a> {
     pub cursor: Cursor<&'a [u8]>,
     pub fragment: usize,
+    /// Wait once before every read after the first, as a stream does that has run dry.
+    pub waits: bool,
+    pub dry: bool,
 }
 
 impl AsyncRead for Reader<'_> {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, out: &mut [u8]) -> Poll<io::Result<usize>> {
+        if self.waits {
+            self.dry = !self.dry;
+            if !self.dry { cx.waker().wake_by_ref(); return Poll::Pending; }
+        }
         let count = self.fragment.min(out.len());
         Pin::new(&mut self.cursor).poll_read(cx, &mut out[..count])
     }
@@ -148,12 +155,17 @@ unsafe extern "C" {
     pub fn prototype_receive_step(step: *mut receive::Step) -> u64;
     pub fn proved_crc_receive_step(step: *mut receive::Step) -> u64;
     pub fn fast_decode_receive_step(step: *mut receive::Step) -> u64;
+    pub fn short_tail_receive_step(step: *mut receive::Step) -> u64;
 }
 pub use receive::Native as Step;
 
+async fn one_message<T: AsyncRead + Unpin>(io: &mut T, cap: usize, step: Step, scratch: bool) -> io::Result<Vec<u8>> {
+    if scratch { receive::receive_scratch(io, cap, step).await } else { receive::receive_message(io, cap, step).await }
+}
+
 /// Verity's own response reader with only its framed-payload reader replaced: the same
 /// reads of the code and context, and for chunks the same loop to the end of the stream.
-pub async fn resumable<T: AsyncRead + Unpin>(io: &mut T, protocol: Protocol, step: Step) -> io::Result<Response> {
+pub async fn resumable<T: AsyncRead + Unpin>(io: &mut T, protocol: Protocol, step: Step, scratch: bool) -> io::Result<Response> {
     use futures::AsyncReadExt;
     let (cap, context) = shape(protocol);
     let failed = || io::Error::other("the experiment reads successful responses only");
@@ -161,7 +173,7 @@ pub async fn resumable<T: AsyncRead + Unpin>(io: &mut T, protocol: Protocol, ste
         let mut code = [0; 1];
         io.read_exact(&mut code).await?;
         if code[0] != 0 { return Err(failed()); }
-        let payload = receive::receive_message(io, cap, step).await?;
+        let payload = one_message(io, cap, step, scratch).await?;
         return response(protocol, [0; 4], payload);
     }
     let mut chunks = Vec::new();
@@ -171,7 +183,7 @@ pub async fn resumable<T: AsyncRead + Unpin>(io: &mut T, protocol: Protocol, ste
         if code[0] != 0 { return Err(failed()); }
         let mut fork_digest = [0; 4];
         io.read_exact(&mut fork_digest).await?;
-        let payload = receive::receive_message(io, cap, step).await?;
+        let payload = one_message(io, cap, step, scratch).await?;
         chunks.push(Chunk { fork_digest, payload });
     }
 }
@@ -193,7 +205,7 @@ fn response(protocol: Protocol, digest: [u8; 4], mut payload: Vec<u8>) -> io::Re
 /// The codec reads once more after a chunk, to find the end of the stream.
 pub fn end_probe(bytes: &[u8], consumed: usize, protocol: Protocol) {
     if shape(protocol).1 == 0 { return; }
-    let mut reader = Reader { cursor: Cursor::new(&bytes[consumed..]), fragment: 1 };
+    let mut reader = Reader { cursor: Cursor::new(&bytes[consumed..]), fragment: 1, waits: false, dry: false };
     let waker = futures::task::noop_waker();
     let result = Pin::new(&mut reader).poll_read(&mut Context::from_waker(&waker), &mut [0]);
     assert!(matches!(std::hint::black_box(result), Poll::Ready(Ok(0))));
@@ -213,7 +225,7 @@ fn serial_crc(data: &[u8]) -> u32 {
 /// frames twice from the gain of the native entry.
 pub fn one_pass(bytes: &[u8], protocol: Protocol, fragment: usize) -> io::Result<(Response, usize)> {
     let invalid = || io::Error::from(io::ErrorKind::InvalidData);
-    let mut state = State { reader: Reader { cursor: Cursor::new(bytes), fragment },
+    let mut state = State { reader: Reader { cursor: Cursor::new(bytes), fragment, waits: false, dry: false },
         body: Vec::new(), output: Vec::new(), high_body: 0, high_output: 0, pending: 0 };
     let opaque = (&raw mut state).cast::<c_void>();
     let take = |count: usize| -> io::Result<&[u8]> {
@@ -262,7 +274,7 @@ pub fn one_pass(bytes: &[u8], protocol: Protocol, fragment: usize) -> io::Result
 }
 
 pub fn receive(bytes: &[u8], protocol: Protocol, fragment: usize, native: Native) -> io::Result<(Response, usize)> {
-    let mut state = State { reader: Reader { cursor: Cursor::new(bytes), fragment },
+    let mut state = State { reader: Reader { cursor: Cursor::new(bytes), fragment, waits: false, dry: false },
         body: Vec::new(), output: Vec::new(), high_body: 0, high_output: 0, pending: 0 };
     let (cap, context) = shape(protocol);
     let mut message = Message { opaque: (&raw mut state).cast(),

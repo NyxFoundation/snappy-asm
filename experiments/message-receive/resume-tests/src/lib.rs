@@ -7,7 +7,7 @@ mod model;
 
 use std::{alloc::{GlobalAlloc, Layout, System}, cell::Cell, future::Future, io, pin::{Pin, pin}, task::{Context, Poll}};
 use futures::{AsyncRead, executor::block_on, task::noop_waker};
-use receive::{Native, receive_message};
+use receive::{Native, receive_message, receive_scratch};
 
 #[cfg(linked_step)]
 unsafe extern "C" { fn prototype_receive_step(step: *mut receive::Step) -> u64; }
@@ -17,6 +17,21 @@ fn steps() -> Vec<Native> {
     return vec![model::step, prototype_receive_step];
     #[cfg(not(linked_step))]
     vec![model::step]
+}
+
+/// The two adapters: an input buffer of its own, and the scratch buffer of the thread.
+#[derive(Clone, Copy, PartialEq)]
+enum Input { Own, Scratch }
+
+async fn receive_by(input: Input, stream: &mut Stream<'_>, cap: usize, native: Native) -> io::Result<Vec<u8>> {
+    match input {
+        Input::Own => receive_message(stream, cap, native).await,
+        Input::Scratch => receive_scratch(stream, cap, native).await,
+    }
+}
+
+fn ways() -> Vec<(Input, Native)> {
+    steps().into_iter().flat_map(|native| [(Input::Own, native), (Input::Scratch, native)]).collect()
 }
 
 thread_local! { static LIVE: Cell<usize> = const { Cell::new(0) }; }
@@ -98,10 +113,10 @@ fn should_return_the_message_and_leave_the_next_when_reads_are_split_and_pending
         let mut wire = message(&data);
         let end = wire.len();
         wire.extend(b"NEXT");
-        for native in steps() {
+        for (input, native) in ways() {
             for (chunk, pending) in [(usize::MAX, false), (4096, true), (if cfg!(miri) { 997 } else { 1 }, true)] {
                 let mut stream = Stream::new(&wire, chunk, pending);
-                assert_eq!(block_on(receive_message(&mut stream, 1 << 20, native)).unwrap(), data);
+                assert_eq!(block_on(receive_by(input, &mut stream, 1 << 20, native)).unwrap(), data);
                 assert_eq!(stream.at, end);
             }
         }
@@ -112,12 +127,12 @@ fn should_return_the_message_and_leave_the_next_when_reads_are_split_and_pending
 fn should_reject_when_the_stream_ends_early_or_a_byte_changes() {
     let data = sample(700);
     let wire = message(&data);
-    for native in steps() {
+    for (input, native) in ways() {
         for cut in (0..wire.len()).step_by(if cfg!(miri) { 37 } else { 1 }) {
-            assert!(block_on(receive_message(&mut Stream::new(&wire[..cut], 100, true), 1 << 20, native)).is_err());
+            assert!(block_on(receive_by(input, &mut Stream::new(&wire[..cut], 100, true), 1 << 20, native)).is_err());
             let mut bad = wire.clone();
             bad[cut] ^= 0x10;
-            if let Ok(value) = block_on(receive_message(&mut Stream::new(&bad, 100, true), 1 << 20, native)) {
+            if let Ok(value) = block_on(receive_by(input, &mut Stream::new(&bad, 100, true), 1 << 20, native)) {
                 assert_eq!(value, data, "a changed byte gave other data");
             }
         }
@@ -127,12 +142,12 @@ fn should_reject_when_the_stream_ends_early_or_a_byte_changes() {
 #[test]
 fn should_refuse_before_allocating_when_the_length_exceeds_the_cap() {
     let wire = message(&sample(700));
-    for native in steps() {
+    for (input, native) in ways() {
         let mut stream = Stream::new(&wire, usize::MAX, false);
-        assert!(block_on(receive_message(&mut stream, 699, native)).is_err());
+        assert!(block_on(receive_by(input, &mut stream, 699, native)).is_err());
         assert_eq!(stream.at, 2, "nothing after the length was read");
         for bytes in [&[0x80; 10][..], &[255, 255, 255, 255, 255, 255, 255, 255, 255, 2]] {
-            assert!(block_on(receive_message(&mut Stream::new(bytes, 1, false), usize::MAX, native)).is_err());
+            assert!(block_on(receive_by(input, &mut Stream::new(bytes, 1, false), usize::MAX, native)).is_err());
         }
     }
 }
@@ -141,20 +156,25 @@ fn should_refuse_before_allocating_when_the_length_exceeds_the_cap() {
 /// doubled, and the verified output, at most doubled.
 #[test]
 fn should_hold_only_what_arrived_when_the_peer_stalls_anywhere() {
-    for native in steps() {
+    for (input, native) in ways() {
         let size = if cfg!(miri) { 66_000 } else { 300_000 };
         let wire = message(&sample(size));
+        // The thread keeps its scratch buffer; it is not the peer's to hold.
+        block_on(receive_by(input, &mut Stream::new(&wire, usize::MAX, false), 1 << 20, native)).unwrap();
         let stalls = (0..wire.len()).step_by(if cfg!(miri) { 4_001 } else { 101 });
         for stall in stalls {
             let mut stream = Stream { stall, ..Stream::new(&wire, usize::MAX, false) };
             let waker = noop_waker();
             let before = LIVE.with(Cell::get);
-            let mut future = Box::pin(receive_message(&mut stream, 1 << 20, native));
+            let mut future = Box::pin(receive_by(input, &mut stream, 1 << 20, native));
             assert!(pin!(future.as_mut()).poll(&mut Context::from_waker(&waker)).is_pending());
             let held = LIVE.with(Cell::get) - before - size_of_val(&*future);
             let verified = verified_before(&wire, stall);
-            let input = (2 * stall).clamp(8192, 76_490);
-            assert!(held <= input + (2 * verified).min(size), "{held} bytes held at {stall}, {verified} verified");
+            let bound = match input {
+                Input::Own => (2 * stall).clamp(8192, 76_490),
+                Input::Scratch => 2 * waiting(&wire, stall),
+            };
+            assert!(held <= bound + (2 * verified).min(size), "{held} bytes held at {stall}, {verified} verified");
             drop(future);
             assert_eq!(LIVE.with(Cell::get), before, "cancelling leaked");
         }
@@ -178,9 +198,49 @@ fn verified_before(wire: &[u8], end: usize) -> usize {
     total
 }
 
+/// The bytes of the unit that `end` cuts.
+fn waiting(wire: &[u8], end: usize) -> usize {
+    let mut at = wire.iter().position(|byte| *byte < 128).unwrap() + 1;
+    if end <= at { return 0; }
+    loop {
+        let size = usize::from(wire[at + 1]) | usize::from(wire[at + 2]) << 8 | usize::from(wire[at + 3]) << 16;
+        for unit in [4, size] {
+            if end < at + unit { return end - at; }
+            at += unit;
+        }
+        if at >= wire.len() { return 0; }
+    }
+}
+
+/// A reader that itself receives while it is polled finds the scratch buffer taken, and must
+/// not see or change the bytes of the outer message.
+#[test]
+fn should_keep_messages_apart_when_a_read_receives_another() {
+    struct Nested<'a> { inner: Stream<'a>, other: &'a [u8], expected: &'a [u8], native: Native }
+    impl AsyncRead for Nested<'_> {
+        fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, out: &mut [u8]) -> Poll<io::Result<usize>> {
+            let mut stream = Stream::new(self.other, 97, true);
+            let mut other = pin!(receive_scratch(&mut stream, 1 << 20, self.native));
+            // `block_on` refuses to run inside another one.
+            let other = loop {
+                if let Poll::Ready(done) = other.as_mut().poll(cx) { break done.unwrap(); }
+            };
+            assert_eq!(other, self.expected);
+            Pin::new(&mut self.inner).poll_read(cx, out)
+        }
+    }
+    let (data, expected) = (sample(5000), sample(300));
+    let (wire, other) = (message(&data), message(&expected));
+    for native in steps() {
+        let mut stream = Nested { inner: Stream::new(&wire, 1000, true), other: &other, expected: &expected, native };
+        assert_eq!(block_on(receive_scratch(&mut stream, 1 << 20, native)).unwrap(), data);
+    }
+}
+
 #[test]
 fn should_be_send_while_waiting() {
     fn send<T: Send>(_: T) {}
     let mut stream = Stream::new(&[], 1, false);
     send(receive_message(&mut stream, 1, model::step));
+    send(receive_scratch(&mut stream, 1, model::step));
 }

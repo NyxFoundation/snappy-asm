@@ -55,8 +55,14 @@ fn protocol(kind: &str) -> Protocol {
 }
 
 fn reference(bytes: &[u8], kind: Protocol, fragment: usize) -> std::io::Result<Response> {
-    let mut reader = adapter::Reader { cursor: futures::io::Cursor::new(bytes), fragment };
+    let mut reader = adapter::Reader { cursor: futures::io::Cursor::new(bytes), fragment, waits: waits(), dry: false };
     block_on(Codec.read_response(&kind, &mut reader))
+}
+
+/// `WAITS` in the environment makes the stream wait before every fragment.
+fn waits() -> bool {
+    static WAITS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WAITS.get_or_init(|| std::env::var("WAITS").is_ok_and(|x| !x.is_empty()))
 }
 
 fn payload_size(value: &Response) -> usize {
@@ -75,19 +81,22 @@ use adapter::{Crc, Decode, Native};
 struct Candidate { name: &'static str, kind: Kind }
 
 #[derive(Clone, Copy)]
-enum Kind { Callback(Native), OnePass, Resumable(adapter::Step) }
+enum Kind { Callback(Native), OnePass, Resumable(adapter::Step, bool) }
 
 const fn native(name: &'static str, crc: Crc, decode: Decode, lean: bool) -> Candidate {
     Candidate { name, kind: Kind::Callback(Native { crc, decode, lean }) }
 }
 
-const CANDIDATES: [Candidate; 15] = [
+const CANDIDATES: [Candidate; 18] = [
     native("vector-slice32", Crc::Table, Decode::Vector, false),
     native("vector-crc32x3", Crc::Parallel, Decode::Vector, false),
     Candidate { name: "rust-one-pass", kind: Kind::OnePass },
-    Candidate { name: "resumable", kind: Kind::Resumable(adapter::prototype_receive_step) },
-    Candidate { name: "resumable-fast-decode", kind: Kind::Resumable(adapter::fast_decode_receive_step) },
-    Candidate { name: "resumable-proved-crc", kind: Kind::Resumable(adapter::proved_crc_receive_step) },
+    Candidate { name: "resumable", kind: Kind::Resumable(adapter::prototype_receive_step, false) },
+    Candidate { name: "resumable-fast-decode", kind: Kind::Resumable(adapter::fast_decode_receive_step, false) },
+    Candidate { name: "scratch", kind: Kind::Resumable(adapter::fast_decode_receive_step, true) },
+    Candidate { name: "scratch-short-tail", kind: Kind::Resumable(adapter::short_tail_receive_step, true) },
+    Candidate { name: "short-tail", kind: Kind::Resumable(adapter::short_tail_receive_step, false) },
+    Candidate { name: "resumable-proved-crc", kind: Kind::Resumable(adapter::proved_crc_receive_step, false) },
     native("vector-fold8", Crc::Fold8, Decode::Vector, false),
     native("merged-fold8", Crc::Fold8, Decode::Merged, true),
     native("merged-foldcopy", Crc::FoldCopy, Decode::Merged, true),
@@ -114,9 +123,9 @@ impl Candidate {
         match self.kind {
             Kind::Callback(native) => adapter::receive(bytes, kind, fragment, native),
             Kind::OnePass => adapter::one_pass(bytes, kind, fragment),
-            Kind::Resumable(step) => {
-                let mut reader = adapter::Reader { cursor: futures::io::Cursor::new(bytes), fragment };
-                let response = block_on(adapter::resumable(&mut reader, kind, step))?;
+            Kind::Resumable(step, scratch) => {
+                let mut reader = adapter::Reader { cursor: futures::io::Cursor::new(bytes), fragment, waits: waits(), dry: false };
+                let response = block_on(adapter::resumable(&mut reader, kind, step, scratch))?;
                 Ok((response, reader.cursor.position() as usize))
             }
         }
@@ -131,7 +140,7 @@ fn sample(inputs: &[Loaded], kind: Protocol, fragment: usize, native: Option<Can
         let bytes = &inputs[(call + offset) % inputs.len()].bytes;
         if let Some(candidate) = native {
             let result = black_box(candidate.receive(black_box(bytes), kind, fragment).unwrap());
-            if !matches!(candidate.kind, Kind::Resumable(_)) { adapter::end_probe(bytes, result.1, kind); }
+            if !matches!(candidate.kind, Kind::Resumable(..)) { adapter::end_probe(bytes, result.1, kind); }
         } else { black_box(reference(black_box(bytes), kind, fragment).unwrap()); }
     }
     start.elapsed().as_secs_f64() * 1e9 / calls as f64
@@ -174,7 +183,7 @@ fn validate(bytes: &[u8], kind: Protocol, fragment: usize, candidate: Candidate)
     assert_eq!(expected, actual);
     assert_eq!(consumed, bytes.len());
     // This one reads whole responses, like the codec; resume-tests checks where it stops.
-    if matches!(candidate.kind, Kind::Resumable(_)) { return payload_size(&expected); }
+    if matches!(candidate.kind, Kind::Resumable(..)) { return payload_size(&expected); }
     let mut following = bytes.to_vec();
     following.extend_from_slice(b"NEXT");
     assert_eq!(candidate.receive(&following, kind, fragment).unwrap(), (actual, consumed));
