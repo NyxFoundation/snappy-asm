@@ -1,0 +1,48 @@
+name: Manual receive speed prototypes
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/receive-speed.yml
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  register:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo 'Experiments are manual-only; no measurements run on pull requests.'
+
+  measure:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: 1.97.1
+      - name: Measure unproved decoder and CRC candidates
+        run: python3 experiments/receive-speed/run.py "$RUNNER_TEMP/receive-speed"
+      - name: Preserve all samples and failed checks
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: receive-speed-${{ matrix.sample }}
+          path: |
+            ${{ runner.temp }}/receive-speed/*.json
+            ${{ runner.temp }}/receive-speed/*.jsonl
+            ${{ runner.temp }}/receive-speed/*.txt
+            ${{ runner.temp }}/receive-speed/*.log
+          if-no-files-found: error
