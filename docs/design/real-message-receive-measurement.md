@@ -16,6 +16,9 @@ It changes no production crate, assembly, proof or Kraken definition.
 
 ## Result
 
+Superseded as a candidate by [carry-less folding](clmul-receive-plan.md), which meets the
+condition on every CPU measured. The capture and method below still apply.
+
 Captured on 2026-12-31 from `orb-devnet-1`: 1,003 messages answered by Lighthouse,
 Prysm (TCP) and Lodestar (QUIC) for 78 slots. 34 slots had no user transactions;
 44 carried generated transfers, token, NFT, Safe, Seaport and swap calls and blobs.
@@ -66,8 +69,7 @@ are 6-17% slower relative to Rust than the captured ones as groups, so the 9V45 
 is probably pessimistic, but no captured message has been timed on that CPU.
 Other groups differ by up to 9%, except two block groups of three messages (19-22%).
 
-What remains before no message is slower: a CRC32 instruction in the model (the owner's
-decision), and a decoder that saves about 5% of the whole receive of a 40-65 KB
+What this candidate lacked: a CRC32 instruction in the model, and a decoder that saves about 5% of the whole receive of a 40-65 KB
 envelope on Zen 5, confirmed there with captured messages.
 
 What the measurements also showed:

@@ -9,6 +9,10 @@ tags:
 
 # CRC32 instruction extension proposal
 
+Fallback only: Kraken `0ed346cb` has `pclmulqdq`, and
+[folding with it](clmul-receive-plan.md) meets the speed condition without a new
+instruction.
+
 This is a proposal before any change to Kraken. Only unproved C performance
 probes exist. No upstream issue, pull request or message has been sent.
 
