@@ -1,7 +1,7 @@
 import SnappyAsm.X64.Block.VectorMemory
 import SnappyAsm.X64.Frame.Crc.NarrowSteps
 import SnappyAsm.X64.Frame.CrcFold.Program
-import SnappyAsm.Spec.CrcFold
+import SnappyAsm.Spec.CrcLanes
 
 /-! # Vector instructions, one rule each
 
@@ -129,10 +129,11 @@ theorem movq_in_step {r : RegMm} {a : Reg64}
 /-- `movq %a, %r`, vector to general. -/
 theorem movq_out_step {r : Reg64} {a : RegMm}
     (hd : P[i]? = some (sse (.movFromAvx .W64 (.reg (.low r .W64)) (.xmm a))))
-    (h : Runs ⟨{ s with regs := s.regs.set64 r ((getX s.zmms a).extractLsb' 0 64) },
-      (exe).addrOf (i + 1)⟩) :
-    Runs ⟨s, (exe).addrOf i⟩ :=
-  step_at hd h
+    {v : BitVec 64} (hv : (getX s.zmms a).extractLsb' 0 64 = v)
+    (h : Runs ⟨{ s with regs := s.regs.set64 r v }, (exe).addrOf (i + 1)⟩) :
+    Runs ⟨s, (exe).addrOf i⟩ := by
+  subst hv
+  exact step_at hd h
 
 /-- `movd %a, %r`, general to vector. -/
 theorem movd_in_step {r : RegMm} {a : Reg64}
@@ -152,6 +153,35 @@ theorem movd_out_step {r : Reg64} {a : RegMm}
     Runs ⟨s, (exe).addrOf i⟩ := by
   refine step_at hd ?_
   exact h
+
+/-- `movq $v, %r`. -/
+theorem immediate_step {r : Reg64} {v : Int64}
+    (hd : P[i]? = some (ins (.mov (.reg (.low r .W64)) (.imm (.int64 v)))))
+    (h : Runs ⟨{ s with regs := s.regs.set64 r v.toBitVec }, (exe).addrOf (i + 1)⟩) :
+    Runs ⟨s, (exe).addrOf i⟩ :=
+  const_step (s := s) (g := s.regs) (f := s.status) (m := s.dmem) hd rfl h
+
+/-- `xorq %b, %a`. -/
+theorem xorq_step {a b : Reg64}
+    (hd : P[i]? = some (ins (.xor (.reg (.low a .W64)) (.reg (.low b .W64)))))
+    (h : ∀ f, Runs ⟨{ s with
+      regs := s.regs.set64 a (s.regs.get64 a ^^^ s.regs.get64 b), status := f },
+      (exe).addrOf (i + 1)⟩) :
+    Runs ⟨s, (exe).addrOf i⟩ :=
+  xor_step (s := s) (g := s.regs) (f := s.status) (m := s.dmem) hd h
+
+/-- `shrq $32, %a`. -/
+theorem shr32_step {a : Reg64}
+    (hd : P[i]? = some (ins (.shr (.reg (.low a .W64)) (.imm8 (.int64 32)))))
+    (h : ∀ f, Runs ⟨{ s with regs := s.regs.set64 a (s.regs.get64 a >>> 32), status := f },
+      (exe).addrOf (i + 1)⟩) : Runs ⟨s, (exe).addrOf i⟩ := by
+  refine step_at hd ?_
+  sym =>
+  kstep 0
+  tactic =>
+  simp (config := { zetaDelta := true }) only
+  simpa [Kraken.Effects.All, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
+    BitVec.take, BitVec.drop] using h _
 
 /-- `movdqu d(%a), %r`. -/
 theorem load_step {r : RegMm} {a : Reg64} {d : Int64} {B : List UInt8} {p : BitVec 64}
