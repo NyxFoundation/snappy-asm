@@ -98,7 +98,7 @@ theorem next_exec (copy : Bool) (lane : Nat) (hlane : lane < 8) (code : Here P i
     have hO := hO rfl
     have length := copied_length B O (n + 16 * lane) hO (by omega)
     have hm' := hm
-    rw [Output, if_pos rfl, sep_comm_l] at hm'
+    rw [Output, ite_eq_left rfl, sep_comm_l] at hm'
     refine store_step (n + 16 * lane) ((B.drop (n + 16 * lane)).take 16) code.tail.head hm'
       (by rw [length]; exact room) (by rw [length]; omega) (by simp; omega) ?_ ?_ ?_
     · change s.regs.rdx.toBitVec + _ = _
