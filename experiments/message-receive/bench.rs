@@ -75,20 +75,19 @@ use adapter::{Crc, Decode, Native};
 struct Candidate { name: &'static str, kind: Kind }
 
 #[derive(Clone, Copy)]
-enum Kind { Callback(Native), OnePass, Resumable(adapter::Step, usize) }
+enum Kind { Callback(Native), OnePass, Resumable(adapter::Step) }
 
 const fn native(name: &'static str, crc: Crc, decode: Decode, lean: bool) -> Candidate {
     Candidate { name, kind: Kind::Callback(Native { crc, decode, lean }) }
 }
 
-const CANDIDATES: [Candidate; 16] = [
+const CANDIDATES: [Candidate; 15] = [
     native("vector-slice32", Crc::Table, Decode::Vector, false),
     native("vector-crc32x3", Crc::Parallel, Decode::Vector, false),
     Candidate { name: "rust-one-pass", kind: Kind::OnePass },
-    Candidate { name: "resumable", kind: Kind::Resumable(adapter::prototype_receive_step, 0) },
-    Candidate { name: "resumable-fast-decode", kind: Kind::Resumable(adapter::fast_decode_receive_step, 0) },
-    Candidate { name: "resumable-joined", kind: Kind::Resumable(adapter::fast_decode_receive_step, 8192) },
-    Candidate { name: "resumable-proved-crc", kind: Kind::Resumable(adapter::proved_crc_receive_step, 0) },
+    Candidate { name: "resumable", kind: Kind::Resumable(adapter::prototype_receive_step) },
+    Candidate { name: "resumable-fast-decode", kind: Kind::Resumable(adapter::fast_decode_receive_step) },
+    Candidate { name: "resumable-proved-crc", kind: Kind::Resumable(adapter::proved_crc_receive_step) },
     native("vector-fold8", Crc::Fold8, Decode::Vector, false),
     native("merged-fold8", Crc::Fold8, Decode::Merged, true),
     native("merged-foldcopy", Crc::FoldCopy, Decode::Merged, true),
@@ -115,9 +114,9 @@ impl Candidate {
         match self.kind {
             Kind::Callback(native) => adapter::receive(bytes, kind, fragment, native),
             Kind::OnePass => adapter::one_pass(bytes, kind, fragment),
-            Kind::Resumable(step, slack) => {
+            Kind::Resumable(step) => {
                 let mut reader = adapter::Reader { cursor: futures::io::Cursor::new(bytes), fragment };
-                let response = block_on(adapter::resumable(&mut reader, kind, step, slack))?;
+                let response = block_on(adapter::resumable(&mut reader, kind, step))?;
                 Ok((response, reader.cursor.position() as usize))
             }
         }
@@ -132,7 +131,7 @@ fn sample(inputs: &[Loaded], kind: Protocol, fragment: usize, native: Option<Can
         let bytes = &inputs[(call + offset) % inputs.len()].bytes;
         if let Some(candidate) = native {
             let result = black_box(candidate.receive(black_box(bytes), kind, fragment).unwrap());
-            if !matches!(candidate.kind, Kind::Resumable(..)) { adapter::end_probe(bytes, result.1, kind); }
+            if !matches!(candidate.kind, Kind::Resumable(_)) { adapter::end_probe(bytes, result.1, kind); }
         } else { black_box(reference(black_box(bytes), kind, fragment).unwrap()); }
     }
     start.elapsed().as_secs_f64() * 1e9 / calls as f64
@@ -175,43 +174,38 @@ fn validate(bytes: &[u8], kind: Protocol, fragment: usize, candidate: Candidate)
     assert_eq!(expected, actual);
     assert_eq!(consumed, bytes.len());
     // This one reads whole responses, like the codec; resume-tests checks where it stops.
-    if matches!(candidate.kind, Kind::Resumable(..)) { return payload_size(&expected); }
+    if matches!(candidate.kind, Kind::Resumable(_)) { return payload_size(&expected); }
     let mut following = bytes.to_vec();
     following.extend_from_slice(b"NEXT");
     assert_eq!(candidate.receive(&following, kind, fragment).unwrap(), (actual, consumed));
     payload_size(&expected)
 }
 
-/// One row per message. Every trial visits all messages in turn, so a message is
-/// received after different ones, and no mean over a group can hide a slow message.
+/// One row per message. Every trial visits all messages in turn and times one of the two
+/// receivers, the other one on the next visit. So both meet a message after a different one and
+/// with the same caches: timing both in one visit lets the first pay for bringing the input
+/// into the cache. `INPUT=warm` reads the input before the clock starts, as if it had just been
+/// decrypted.
 fn measure_each(cases: &[Case], inputs: &[Loaded], fragment: usize, candidate: Candidate, trials: usize) {
+    let warm = std::env::var("INPUT").is_ok_and(|x| x == "warm");
     let mut rows: Vec<Row> = cases.iter().zip(inputs).map(|(case, input)| Row {
         name: &case.name, kind: &case.kind, source: &case.source,
         candidate: candidate.name,
         sizes: vec![input.size], wire_sizes: vec![input.bytes.len()], messages: 1, fragment,
         calls: (32 * 1024 / input.size.max(1)).clamp(1, 16), native_ns: Vec::new(), rust_ns: Vec::new(), native_events: [0.0; 5], rust_events: [0.0; 5], places: [0; 3] }).collect();
-    for trial in 0..trials + 12 {
+    for trial in 0..2 * (trials + 12) {
         for step in 0..cases.len() {
             let index = (step + trial) % cases.len();
+            let native = (trial + index) % 2 == 0;
             let (row, input) = (&mut rows[index], std::slice::from_ref(&inputs[index]));
-            let kind = protocol(&cases[index].kind);
-            let (calls, total) = (row.calls, row.calls as f64 * (trials + 12) as f64);
-            let mut time = |native: Option<Candidate>| {
-                let before = counters();
-                let time = sample(input, kind, fragment, native, calls, 0);
-                let after = counters();
-                let events = if native.is_some() { &mut row.native_events } else { &mut row.rust_events };
-                for i in 0..5 { events[i] += (after[i] - before[i]) as f64 / total; }
-                time
-            };
-            let (ours, rust) = if (trial + step) % 2 == 0 {
-                let ours = time(Some(candidate));
-                (ours, time(None))
-            } else {
-                let rust = time(None);
-                (time(Some(candidate)), rust)
-            };
-            if trial >= 12 { row.native_ns.push(ours); row.rust_ns.push(rust); }
+            if warm { black_box(input[0].bytes.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte))); }
+            let before = counters();
+            let time = sample(input, protocol(&cases[index].kind), fragment, native.then_some(candidate), row.calls, 0);
+            let after = counters();
+            if trial < 24 { continue; }
+            let (times, events) = if native { (&mut row.native_ns, &mut row.native_events) } else { (&mut row.rust_ns, &mut row.rust_events) };
+            times.push(time);
+            for i in 0..5 { events[i] += (after[i] - before[i]) as f64 / (row.calls * trials) as f64; }
             let cell = |i: usize| adapter::receive::trace::CELLS[i].load(Ordering::Relaxed);
             row.places = [inputs[index].bytes.as_ptr() as u64, cell(3), cell(4)];
         }

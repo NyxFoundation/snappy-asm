@@ -109,13 +109,12 @@ impl Carried {
 
 /// Awaits `count` bytes at the front of `buffer`. It grows only when it is full, to twice
 /// what has arrived or one `INPUT_STEP`, and clears new bytes once; later frames overwrite
-/// them. When at most `slack` bytes would be left for another growth, it grows to `count`.
-async fn fill<T: AsyncRead + Unpin>(io: &mut T, buffer: &mut Vec<u8>, count: usize, slack: usize) -> io::Result<()> {
+/// them.
+async fn fill<T: AsyncRead + Unpin>(io: &mut T, buffer: &mut Vec<u8>, count: usize) -> io::Result<()> {
     let mut done = 0;
     while done < count {
         if done == buffer.len() {
             let length = done.saturating_mul(2).max(INPUT_STEP).min(count);
-            let length = if count - length <= slack { count } else { length };
             buffer.try_reserve_exact(length - done).map_err(io::Error::other)?;
             buffer.resize(length, 0);
         }
@@ -131,11 +130,6 @@ async fn fill<T: AsyncRead + Unpin>(io: &mut T, buffer: &mut Vec<u8>, count: usi
 
 /// Receives one message of at most `cap` bytes and leaves the stream right after it.
 pub async fn receive_message<T: AsyncRead + Unpin>(io: &mut T, cap: usize, native: Native) -> io::Result<Vec<u8>> {
-    receive_with(io, cap, native, 0).await
-}
-
-/// `receive_message` with the `slack` of `fill`.
-pub async fn receive_with<T: AsyncRead + Unpin>(io: &mut T, cap: usize, native: Native, slack: usize) -> io::Result<Vec<u8>> {
     let (mut state, mut input, mut output) = (Carried::new(cap), Vec::new(), Vec::new());
     loop {
         let count = state.need() as usize;
@@ -143,7 +137,7 @@ pub async fn receive_with<T: AsyncRead + Unpin>(io: &mut T, cap: usize, native: 
             return Err(invalid("native receive broke its contract"));
         }
         let start = trace::now();
-        fill(io, &mut input, count, slack).await?;
+        fill(io, &mut input, count).await?;
         let filled = trace::now();
         let mut grown = filled;
         let mut status = state.step(native, &input[..count], &mut output)?;

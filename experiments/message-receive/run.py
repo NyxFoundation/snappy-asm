@@ -28,6 +28,7 @@ def metadata(directory, binary):
               'gcc': output(['gcc', '--version']).splitlines()[0],
               'rustc': output(['rustc', '+1.97.1', '--version']).strip(),
               'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
+              'input': os.environ.get('INPUT', 'cold'),
               'scope': 'complete receive CPU path on ready AsyncRead; not socket latency or async suspension'}
     (directory / 'metadata.json').write_text(json.dumps(record, indent=2) + '\n')
 
