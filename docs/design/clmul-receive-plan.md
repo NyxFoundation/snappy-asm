@@ -9,7 +9,7 @@ tags:
 
 # Receive with carry-less CRC folding
 
-Kraken `0ed346cb` defines `pclmulqdq`. CRC-32C can be computed with it by folding, so
+Kraken defines `pclmulqdq` since December 2026. CRC-32C can be computed with it by folding, so
 the model needs no `crc32` instruction; [that proposal](crc32-extension-proposal.md) is
 now the fallback. This document records the prototype, its measurements and the proof
 plan. Nothing here is proved or shipped.
@@ -91,6 +91,35 @@ Runs: [12 runners](https://github.com/NyxFoundation/snappy-asm/actions/runs/5293
 [three EPYC 9V45](https://github.com/NyxFoundation/snappy-asm/actions/runs/52944754604).
 Each artifact holds the machine load sampled every five seconds.
 
+### The resumable step
+
+Kraken cannot model the callbacks of the prototype above. `resumable` is the same work as
+a step that returns to Rust for every unit of input, following [the
+contract](message-receive-proposal.md), with a real asynchronous adapter around it. It is
+compared with the unchanged Verity reader, including its loop to the end of the stream.
+
+| CPU, data | Block | Envelope with transactions | Column | Smaller messages |
+| --- | --- | --- | --- | --- |
+| Ryzen 8945HS, 1,003 captured messages | 1.22 / 1.20 | 1.19 / 1.15 | 1.21 / 1.18 | 2.44 / 2.37 |
+| EPYC 9V74, generated | 1.49 / 1.41 | 1.46 / 1.42 | 1.48 / 1.44 | 2.15 / 2.11 |
+| EPYC 9V45 (Zen 5), generated | 1.37 / 1.33 | 1.48 / 1.44 | 1.26 / 1.21 | 1.87 / 1.81 |
+| Xeon 8573C, generated | 2.00 / 1.95 | 1.70 / 1.67 | 1.92 / 1.89 | 3.05 / 2.99 |
+| Xeon 6973P-C, generated | 1.71 / 1.68 | 1.64 / 1.62 | 1.75 / 1.70 | 3.04 / 2.95 |
+| Xeon 6975P-C, generated | 1.70 / 1.66 | 1.64 / 1.61 | 1.79 / 1.74 | 3.08 / 3.02 |
+
+No bound is below one, on 15 hosted runners or locally, also for the data modelled on
+specification tests; the lowest is 1.01, for an 8 MB column on EPYC 9V45. Leaving native
+code for every unit costs a Status about 90 ns of 1.2 us and is not visible in a block.
+Runs: [EPYC 9V45](https://github.com/NyxFoundation/snappy-asm/actions/runs/52957779303),
+[any CPU](https://github.com/NyxFoundation/snappy-asm/actions/runs/52957782694).
+
+A first version of the adapter grew the output from 64 KiB to its final size in a second
+step. On EPYC 9V74 one 84,864-byte message then took 26 us instead of 12 us for stretches
+of 40 calls, and 5 of its bounds fell to 0.975-0.999. That fits glibc returning and
+faulting the same pages. Reserving twice the verified size at once ended it and keeps the
+same bound on memory. An EPYC 7763 and a Xeon 8370C measured that first version only, with
+lowest bounds of 1.29 and 1.55 on the captured kinds.
+
 ## Proof plan
 
 Sizes are lines of Lean, set against what this repository holds: 991 for the table CRC
@@ -114,10 +143,6 @@ CRC entry of the current crate and can be reviewed alone.
 
 ### Risks
 
-- **Suspension.** The prototype calls back into Rust for input and memory. Kraken has no
-  model of such a callback. A provable entry returns `NeedInput` or `NeedOutput` and is
-  resumed, as in [the receive contract](message-receive-proposal.md). It crosses the
-  boundary about as often, but it has to be prototyped and measured before part 4.
 - **The decoder's frame condition.** The current proof leaves output beyond the produced
   prefix unchanged. The merged path changes it, up to the declared length. This touches
   every block theorem that states memory.
