@@ -4,6 +4,14 @@ No production optimization is implemented by these probes. Verity remains on
 Rust `snap`; its assembly receive PRs are held. Run on an otherwise idle runner,
 record its CPU model, and keep every sample, including regressions.
 
+Run the **Manual performance investigation** workflow (`measurements.yml`)
+using `workflow_dispatch`; it does not run on pull requests or pushes. A newly
+added dispatch workflow becomes available after it reaches the default branch.
+The explicit bash shell uses `-e -o pipefail`, including for the `integers.py |
+tee` pipeline. Script/build/linkage failures fail the job, while measured
+no-regression failures remain explicit `accepted: false` observations. Regular
+Rust CI tests pipeline failure propagation without running the investigation.
+
 `integers.py VERITY_REPOSITORY BUILD_DIRECTORY OUTPUT.json` archives three exact
 Verity revisions, adds the identical `integer_probe.rs` example only in temporary
 directories, and builds separate binaries with Rust 1.97.1 and locked dependencies.

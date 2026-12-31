@@ -1,4 +1,4 @@
-name: Rust crate and performance investigation
+name: Rust crate
 
 on:
   push:
@@ -18,6 +18,10 @@ jobs:
         with:
           toolchain: 1.97.1
           components: rustfmt, clippy, llvm-tools-preview
+      - name: Check compatible consumer dependency ranges
+        run: python3 scripts/check_dependency_compat.py
+      - name: Check manual measurement workflow failure propagation
+        run: python3 scripts/check_measurement_workflow.py
       - name: Formatting and lint checks
         run: |
           cargo fmt --all -- --check
@@ -28,6 +32,7 @@ jobs:
           cargo run --locked --example native_image
           python3 scripts/check_rust_image.py target/debug/examples/native_image
           python3 scripts/check_git_consumer.py
+          python3 scripts/test_rust_image.py
       - name: Clang tests and separate git consumer without Lean
         env:
           CC: clang
@@ -37,6 +42,7 @@ jobs:
           cargo run --locked --example native_image
           python3 scripts/check_rust_image.py target/clang/debug/examples/native_image
           python3 scripts/check_git_consumer.py
+          python3 scripts/test_rust_image.py
       - name: Preserve the Rust coverage floor
         run: |
           cargo install --locked cargo-llvm-cov --version 0.8.7
@@ -46,45 +52,3 @@ jobs:
           cargo install --locked kani-verifier --version 0.68.0
           cargo kani setup
           cargo kani --lib
-
-  measure:
-    name: Measurement sample ${{ matrix.sample }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    strategy:
-      fail-fast: false
-      matrix:
-        sample: [1, 2, 3, 4]
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-        with:
-          toolchain: 1.97.1
-      - name: Record runner and compiler
-        run: |
-          mkdir measurements-output
-          lscpu > measurements-output/cpu.txt
-          rustc --version > measurements-output/rustc.txt
-          gcc --version > measurements-output/gcc.txt
-          git rev-parse HEAD > measurements-output/revision.txt
-      - name: Obtain pinned Verity baselines without changing either branch
-        run: |
-          git clone --filter=blob:none --no-checkout https://github.com/NyxFoundation/verity.git "$RUNNER_TEMP/verity-source"
-          git -C "$RUNNER_TEMP/verity-source" fetch origin 334d2cec8ebb4bcac3c2758a2e35d24eb5d34451 70d87e9cf72535781614656536396421ec092646 16f84f7e10fd636fef4fbb554cb819afdc24a408
-      - name: Measure integers and complete public req/resp codecs
-        run: python3 measurements/integers.py "$RUNNER_TEMP/verity-source" "$RUNNER_TEMP/integer-build" measurements-output/integers.json | tee measurements-output/integers.log
-      - name: Measure existing Snappy components
-        run: |
-          cargo run --locked --release --example breakdown > measurements-output/breakdown.jsonl
-          python3 measurements/crc.py > measurements-output/crc.jsonl
-      - name: Measure whole frame and raw receive adapters
-        run: |
-          python3 scripts/check_corpus.py "$RUNNER_TEMP/snappy-corpus"
-          SNAPPY_CORPUS_DIR="$RUNNER_TEMP/snappy-corpus" cargo run --locked --release --example receive_bench > measurements-output/receive.jsonl
-      - name: Preserve all measurements including unmet no-regression conditions
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: measurement-${{ matrix.sample }}
-          path: measurements-output
-          if-no-files-found: error

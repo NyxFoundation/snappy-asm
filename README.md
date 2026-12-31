@@ -19,10 +19,28 @@ committed `.s`; it never invokes Lean, downloads assembly, or maintains a
 second vendor/checksum set. See the [Rust integration contract](docs/design/rust-crate.md)
 for the API, provenance, target restriction and consumer validation.
 
+**Performance:** this implementation is currently slower than Rust `snap` on
+representative large compressed data. Use `snap` when speed is the priority.
+For 64 KiB `alice29.txt` blocks, the complete framed reader delivered
+**0.5515–0.5595 times snap's throughput**, and raw decoding 0.5321–0.5587 times.
+These are four CI samples on EPYC 7763 and Xeon 6973P-C, Rust 1.97.1, using
+64 different blocks, alternating measurements and minimum times; small inputs
+can behave differently. [Measurements at 9be1db9](https://github.com/NyxFoundation/snappy-asm/actions/runs/52900920700)
+and their method are documented in [measurements/README.md](measurements/README.md).
+Verity will continue using Rust `snap` for now. Integration remains **on hold**
+until the complete receive path matches or exceeds snap on every tested CPU.
+
 ```toml
 [dependencies]
-snappy-asm = { git = "https://github.com/NyxFoundation/snappy-asm", rev = "d0da296f4bb94576dd5cefd387001f6e7e606f52" }
+snappy-asm = { git = "https://github.com/NyxFoundation/snappy-asm", rev = "9be1db9a6357ef32bdbd28381229a6c798d339f1" }
 ```
+
+Pin a commit whose `proofs-and-audit` and `rust-crate` checks have both succeeded;
+the example revision has [native](https://github.com/NyxFoundation/snappy-asm/actions/runs/52900920781)
+and [Rust](https://github.com/NyxFoundation/snappy-asm/actions/runs/52900920700)
+CI evidence. For production adoption, also require that revision to be in
+`master` history. The example remains on the unmerged review branch; it is not
+an approval to deploy. Repository branch protection is managed by the owner.
 
 ```sh
 cargo test --locked --all-targets
@@ -30,10 +48,6 @@ cargo run --locked --example native_image
 python3 scripts/check_rust_image.py target/debug/examples/native_image
 python3 scripts/check_git_consumer.py
 ```
-
-Verity integration is **on hold**: the owner chose Rust `snap` until the complete
-receive path is at least as fast as `snap` on every measured CPU. Publishing this
-crate does not change Verity or assert that performance condition is satisfied.
 
 ```sh
 lake build

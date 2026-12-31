@@ -20,6 +20,10 @@ the Linux GNU x86-64 target, but no Lean, Lake or Kraken installation. Unsupport
 targets fail in build.rs. Docker consumers on other architectures must select
 `--platform linux/amd64`.
 
+The library uses compatible dependency ranges (`futures = "0.3"`,
+`cc = "1.4.4"`); Cargo.lock and `--locked` pin this repository's CI resolution.
+Consumers can resolve compatible versions required by their own workspace.
+
 ## Provenance and migration
 
 `src`, Rust integration tests, `native_image` and `receive_bench` originated in
@@ -38,6 +42,14 @@ interoperability and protocol-cap tests in Verity. Both `orb-devnet-1` and
 is changed by this migration. Its #104 and #105 remain open drafts on hold:
 restart only when full receive measurements match or exceed Rust `snap` on every
 CPU. Earlier 0.4 throughput / 25 ns allowances do not meet this new condition.
+
+Current performance is slower than `snap` on representative large compressed
+inputs: four CI samples at `9be1db9` on EPYC 7763 and Xeon 6973P-C show
+0.5515–0.5595 times snap's framed throughput and 0.5321–0.5587 times its raw
+throughput for 64 KiB `alice29.txt` blocks (Rust 1.97.1, 64 varied blocks,
+alternating measurements and minimum times). Some small inputs are faster;
+these results do not establish parity on any complete workload set. Prefer
+Rust `snap` when speed matters; Verity adoption remains on hold.
 
 ## Frame contract
 
@@ -89,7 +101,13 @@ native assembly or prove asynchronous framing. The context remains fully
 initialized. Rust's live input/output borrows and stack allocation establish
 disjointness; the linked table must match the proved read-only table at the
 RIP-relative address. CI checks the actual Cargo image for all 16 KiB, read-only
-placement, address, no runtime relocation and a one-byte mutation.
+placement, address, no runtime relocation and a one-byte mutation. It also
+compares every linked Rust FFI instruction body byte-for-byte with a separate
+shared image assembled directly from `git show HEAD` sources, including entry
+alignment. The reference does not trust files that build.rs may have rewritten.
+A negative test copies the crate into a temporary directory and rewrites its
+build.rs to insert `nop` before each `ret`; the executable still runs, but the
+instruction comparison must reject it under GCC and Clang.
 
 CI preserves the producer's proof/audit/kernel/generated-source checks and
 adds GCC/Clang crate tests, differential mutations, fragmented/error I/O tests,
@@ -98,3 +116,9 @@ separate rev-pinned Git consumer whose PATH rejects Lean/Lake/elan. That consume
 tests raw limits, framed decoding and exact next-section positioning. Only the
 producer block benchmark detects the known byte-copy regression; consumer
 receive timings alone are insufficient evidence of copy performance.
+
+The cross-repository performance investigation is a separate, manual-only
+`measurements.yml` workflow. Its explicit bash shell enables `pipefail`, so a
+failed measurement script cannot be hidden by `tee`. Regular Rust CI checks
+that behavior using the real script with missing binaries. The existing native
+correctness and performance gates remain on pull requests.

@@ -11,10 +11,10 @@ publish = false
 links = "nyx_snappy_v1"
 
 [dependencies]
-futures = "=0.3.34"
+futures = "0.3"
 
 [build-dependencies]
-cc = "=1.4.4"
+cc = "1.4.4"
 
 [dev-dependencies]
 snap = "=1.1.2"
