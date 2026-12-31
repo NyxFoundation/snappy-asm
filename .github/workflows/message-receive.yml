@@ -6,6 +6,9 @@ on:
       cpu:
         description: Measure only on runners whose CPU model contains this text
         default: ''
+      candidates:
+        description: Names from bench.rs
+        default: resumable,merged-foldcopy
   pull_request:
     paths:
       - .github/workflows/message-receive.yml
@@ -49,8 +52,9 @@ jobs:
       - name: Measure generated data from aggregate statistics only
         if: steps.cpu.outputs.wanted == 'true'
         env:
-          CANDIDATES: vector-crc32x3,merged-fold8,merged-foldcopy,merged-slice32,shuffled-foldcopy,reference-vpclmul256
+          CANDIDATES: ${{ inputs.candidates }}
         run: |
+          python3 experiments/message-receive/resume_tests.py
           python3 experiments/receive-speed/crc_run.py "$RUNNER_TEMP/message-receive"
           python3 experiments/message-receive/run.py "$RUNNER_TEMP/message-receive" --each
       - name: Preserve measurements without any wire payload

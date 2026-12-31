@@ -1,4 +1,5 @@
 //! Unproved ready-reader callback adapter, only linked into this experiment.
+mod receive;
 use std::{ffi::c_void, io, pin::Pin, task::{Context, Poll}};
 use futures::{AsyncRead, io::Cursor};
 use libssz::SszDecode;
@@ -140,6 +141,33 @@ fn shape(protocol: Protocol) -> (usize, usize) {
         Protocol::Ping => (8, 0),
         Protocol::MetaDataV4 => (24, 0),
         _ => (10 * 1024 * 1024, 4),
+    }
+}
+
+unsafe extern "C" { fn prototype_receive_step(step: *mut receive::Step) -> u64; }
+
+/// Verity's own response reader with only its framed-payload reader replaced: the same
+/// reads of the code and context, and for chunks the same loop to the end of the stream.
+pub async fn resumable<T: AsyncRead + Unpin>(io: &mut T, protocol: Protocol) -> io::Result<Response> {
+    use futures::AsyncReadExt;
+    let (cap, context) = shape(protocol);
+    let failed = || io::Error::other("the experiment reads successful responses only");
+    if context == 0 {
+        let mut code = [0; 1];
+        io.read_exact(&mut code).await?;
+        if code[0] != 0 { return Err(failed()); }
+        let payload = receive::receive_message(io, cap, prototype_receive_step).await?;
+        return response(protocol, [0; 4], payload);
+    }
+    let mut chunks = Vec::new();
+    loop {
+        let mut code = [0; 1];
+        if io.read(&mut code).await? == 0 { return Ok(Response::Chunks(chunks)); }
+        if code[0] != 0 { return Err(failed()); }
+        let mut fork_digest = [0; 4];
+        io.read_exact(&mut fork_digest).await?;
+        let payload = receive::receive_message(io, cap, prototype_receive_step).await?;
+        chunks.push(Chunk { fork_digest, payload });
     }
 }
 

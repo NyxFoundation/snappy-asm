@@ -1,0 +1,18 @@
+# Tests of ../receive.rs alone, small enough for Miri. Not part of the published crate.
+[package]
+name = "resume-tests"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+futures = { version = "0.3", default-features = false, features = ["std", "executor"] }
+snap = "=1.1.2"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(linked_step)", "cfg(broken_step)"] }

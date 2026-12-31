@@ -1,0 +1,186 @@
+#![cfg(test)]
+//! Run with `cargo test` for the model, with `cargo miri test` for undefined behavior, and
+//! with `RUSTFLAGS='--cfg linked_step -C link-arg=...'` (resume_tests.py) for the native step.
+#[path = "../../receive.rs"]
+mod receive;
+mod model;
+
+use std::{alloc::{GlobalAlloc, Layout, System}, cell::Cell, future::Future, io, pin::{Pin, pin}, task::{Context, Poll}};
+use futures::{AsyncRead, executor::block_on, task::noop_waker};
+use receive::{Native, receive_message};
+
+#[cfg(linked_step)]
+unsafe extern "C" { fn prototype_receive_step(step: *mut receive::Step) -> u64; }
+
+fn steps() -> Vec<Native> {
+    #[cfg(linked_step)]
+    return vec![model::step, prototype_receive_step];
+    #[cfg(not(linked_step))]
+    vec![model::step]
+}
+
+thread_local! { static LIVE: Cell<usize> = const { Cell::new(0) }; }
+
+/// Counts the live heap bytes of this thread.
+struct Counting;
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        LIVE.with(|live| live.set(live.get().wrapping_add(layout.size())));
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        LIVE.with(|live| live.set(live.get().wrapping_sub(layout.size())));
+        unsafe { System.dealloc(at, layout) }
+    }
+}
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+/// Gives at most `chunk` bytes at a time, pends before each when `pending`, and stops for
+/// good at `stall`.
+struct Stream<'a> { data: &'a [u8], at: usize, chunk: usize, pending: bool, ready: bool, stall: usize }
+
+impl<'a> Stream<'a> {
+    fn new(data: &'a [u8], chunk: usize, pending: bool) -> Self {
+        Self { data, at: 0, chunk, pending, ready: false, stall: usize::MAX }
+    }
+}
+
+impl AsyncRead for Stream<'_> {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, out: &mut [u8]) -> Poll<io::Result<usize>> {
+        if self.at == self.stall { return Poll::Pending; }
+        if self.pending && !self.ready {
+            self.ready = true;
+            cx.waker().wake_by_ref();
+            return Poll::Pending;
+        }
+        self.ready = false;
+        let count = out.len().min(self.chunk).min(self.data.len() - self.at).min(self.stall - self.at);
+        out[..count].copy_from_slice(&self.data[self.at..self.at + count]);
+        self.at += count;
+        Poll::Ready(Ok(count))
+    }
+}
+
+fn varint(mut value: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    while value >= 128 { out.push(value as u8 | 128); value >>= 7; }
+    out.push(value as u8);
+    out
+}
+
+fn message(data: &[u8]) -> Vec<u8> {
+    let mut out = varint(data.len());
+    if data.is_empty() { out.extend(b"\xff\x06\0\0sNaPpY"); return out; }
+    let mut encoder = snap::write::FrameEncoder::new(Vec::new());
+    io::Write::write_all(&mut encoder, data).unwrap();
+    out.extend(encoder.into_inner().unwrap());
+    out
+}
+
+/// Half repetitive, half not, so both kinds of data frame occur.
+fn sample(size: usize) -> Vec<u8> {
+    let mut state = 0x9368_c753_a1u64;
+    (0..size).map(|index| {
+        state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+        if index % 131_072 < 65_536 { (index / 40) as u8 } else { state as u8 }
+    }).collect()
+}
+
+fn sizes() -> &'static [usize] {
+    if cfg!(miri) { &[0, 1, 92, 700, 66_000] } else { &[0, 1, 92, 700, 65_536, 65_537, 131_072, 300_000] }
+}
+
+#[test]
+fn should_return_the_message_and_leave_the_next_when_reads_are_split_and_pending() {
+    for &size in sizes() {
+        let data = sample(size);
+        let mut wire = message(&data);
+        let end = wire.len();
+        wire.extend(b"NEXT");
+        for native in steps() {
+            for (chunk, pending) in [(usize::MAX, false), (4096, true), (if cfg!(miri) { 997 } else { 1 }, true)] {
+                let mut stream = Stream::new(&wire, chunk, pending);
+                assert_eq!(block_on(receive_message(&mut stream, 1 << 20, native)).unwrap(), data);
+                assert_eq!(stream.at, end);
+            }
+        }
+    }
+}
+
+#[test]
+fn should_reject_when_the_stream_ends_early_or_a_byte_changes() {
+    let data = sample(700);
+    let wire = message(&data);
+    for native in steps() {
+        for cut in (0..wire.len()).step_by(if cfg!(miri) { 37 } else { 1 }) {
+            assert!(block_on(receive_message(&mut Stream::new(&wire[..cut], 100, true), 1 << 20, native)).is_err());
+            let mut bad = wire.clone();
+            bad[cut] ^= 0x10;
+            if let Ok(value) = block_on(receive_message(&mut Stream::new(&bad, 100, true), 1 << 20, native)) {
+                assert_eq!(value, data, "a changed byte gave other data");
+            }
+        }
+    }
+}
+
+#[test]
+fn should_refuse_before_allocating_when_the_length_exceeds_the_cap() {
+    let wire = message(&sample(700));
+    for native in steps() {
+        let mut stream = Stream::new(&wire, usize::MAX, false);
+        assert!(block_on(receive_message(&mut stream, 699, native)).is_err());
+        assert_eq!(stream.at, 2, "nothing after the length was read");
+        for bytes in [&[0x80; 10][..], &[255, 255, 255, 255, 255, 255, 255, 255, 255, 2]] {
+            assert!(block_on(receive_message(&mut Stream::new(bytes, 1, false), usize::MAX, native)).is_err());
+        }
+    }
+}
+
+/// The memory a peer can hold by stopping: one frame body as far as it arrived, at most
+/// doubled, and the verified output, at most doubled.
+#[test]
+fn should_hold_only_what_arrived_when_the_peer_stalls_anywhere() {
+    for native in steps() {
+        let size = if cfg!(miri) { 66_000 } else { 300_000 };
+        let wire = message(&sample(size));
+        let stalls = (0..wire.len()).step_by(if cfg!(miri) { 4_001 } else { 101 });
+        for stall in stalls {
+            let mut stream = Stream { stall, ..Stream::new(&wire, usize::MAX, false) };
+            let waker = noop_waker();
+            let before = LIVE.with(Cell::get);
+            let mut future = Box::pin(receive_message(&mut stream, 1 << 20, native));
+            assert!(pin!(future.as_mut()).poll(&mut Context::from_waker(&waker)).is_pending());
+            let held = LIVE.with(Cell::get) - before - size_of_val(&*future);
+            let verified = verified_before(&wire, stall);
+            let input = (2 * stall).clamp(8192, 76_490);
+            assert!(held <= input + (2 * verified).min(size), "{held} bytes held at {stall}, {verified} verified");
+            drop(future);
+            assert_eq!(LIVE.with(Cell::get), before, "cancelling leaked");
+        }
+    }
+}
+
+/// The output bytes of the frames that are complete within the first `end` bytes.
+fn verified_before(wire: &[u8], end: usize) -> usize {
+    let mut at = wire.iter().position(|byte| *byte < 128).unwrap() + 1;
+    let mut total = 0;
+    while at + 4 <= wire.len() {
+        let size = usize::from(wire[at + 1]) | usize::from(wire[at + 2]) << 8 | usize::from(wire[at + 3]) << 16;
+        if at + 4 + size > end { break; }
+        total += match wire[at] {
+            0 => snap::raw::decompress_len(&wire[at + 8..at + 4 + size]).unwrap(),
+            1 => size - 4,
+            _ => 0,
+        };
+        at += 4 + size;
+    }
+    total
+}
+
+#[test]
+fn should_be_send_while_waiting() {
+    fn send<T: Send>(_: T) {}
+    let mut stream = Stream::new(&[], 1, false);
+    send(receive_message(&mut stream, 1, model::step));
+}

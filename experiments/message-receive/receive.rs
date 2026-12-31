@@ -1,0 +1,138 @@
+//! Unproved adapter around the resumable receive step.
+//!
+//! Rust owns the stream, the buffers and the waiting. The native step only sees complete
+//! units: it says how many bytes it needs next, this module awaits exactly those, and
+//! calls it again. No pointer is held across an `await`.
+use std::io;
+use futures::{AsyncRead, AsyncReadExt};
+
+/// The most input buffered at once before more has arrived.
+const INPUT_STEP: usize = 8192;
+/// The largest frame body: a masked CRC and Snappy's worst case for 65,536 bytes.
+const MAX_BODY: usize = 76_490;
+
+const DONE: u64 = 0;
+const NEED_INPUT: u64 = 1;
+const NEED_OUTPUT: u64 = 2;
+
+/// `Step` of `resume.c`. The first eight words are all that lives between calls.
+#[repr(C)]
+pub struct Step {
+    pub phase: u64,
+    pub cap: u64,
+    pub declared: u64,
+    pub index: u64,
+    pub produced: u64,
+    pub total: u64,
+    pub kind: u64,
+    pub need: u64,
+    pub input: *const u8,
+    pub input_size: u64,
+    pub output: *mut u8,
+    pub capacity: u64,
+    pub decoder: [u64; 32],
+}
+const _: () = assert!(size_of::<Step>() == 352 && std::mem::offset_of!(Step, input) == 64);
+
+/// What the step must guarantee for the unsafe code here to be sound:
+///
+/// * it reads only `input[..input_size]` and its own state, and never reads
+///   `output[produced..]` before writing it;
+/// * it writes only `output[produced..capacity]` and its own state;
+/// * unless it rejects, every byte of `output[..produced]`, for the new `produced`, has
+///   been written, and `produced` has not decreased or passed `capacity`.
+pub type Native = unsafe extern "C" fn(*mut Step) -> u64;
+
+/// The state between calls. Plain numbers, so a waiting future is `Send`.
+struct Carried([u64; 8]);
+
+fn invalid(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+impl Carried {
+    fn new(cap: usize) -> Self {
+        Self([0, cap as u64, 0, 0, 0, 0, 0, 1])
+    }
+
+    fn need(&self) -> u64 {
+        self.0[7]
+    }
+
+    /// One native call. `output.len()` is always the number of verified bytes.
+    fn step(&mut self, native: Native, input: &[u8], output: &mut Vec<u8>) -> io::Result<u64> {
+        let [phase, cap, declared, index, produced, total, kind, need] = self.0;
+        debug_assert_eq!(produced, output.len() as u64);
+        let mut step = Step {
+            phase, cap, declared, index, produced, total, kind, need,
+            input: input.as_ptr(), input_size: input.len() as u64,
+            output: output.as_mut_ptr(), capacity: output.capacity() as u64, decoder: [0; 32],
+        };
+        // SAFETY: the pointers cover `input` and the whole allocation of `output`, both
+        // borrowed for the call; `Native` states what the callee does with them.
+        let status = unsafe { native(&mut step) };
+        if status > NEED_OUTPUT {
+            return Err(invalid("malformed Snappy message"));
+        }
+        let verified = step.produced as usize;
+        if verified < output.len() || verified > output.capacity() {
+            return Err(invalid("native receive broke its contract"));
+        }
+        // SAFETY: within the capacity, and by the contract every byte up to `verified`
+        // has been written. Bytes the step may have written past it stay outside the
+        // length, so neither an error nor a later step can expose them.
+        unsafe { output.set_len(verified) };
+        self.0 = [step.phase, cap, step.declared, step.index, step.produced, step.total, step.kind, step.need];
+        Ok(status)
+    }
+}
+
+/// Awaits `count` bytes at the front of `buffer`, which grows only as they arrive. Its
+/// bytes are cleared once, when it first reaches them, and overwritten from then on.
+async fn fill<T: AsyncRead + Unpin>(io: &mut T, buffer: &mut Vec<u8>, count: usize) -> io::Result<()> {
+    let mut done = 0;
+    while done < count {
+        let end = count.min(done + INPUT_STEP);
+        if end > buffer.len() {
+            if end > buffer.capacity() {
+                let capacity = buffer.capacity().saturating_mul(2).max(end).min(count);
+                buffer.try_reserve_exact(capacity - buffer.len()).map_err(io::Error::other)?;
+            }
+            buffer.resize(end, 0);
+        }
+        let read = io.read(&mut buffer[done..end]).await?;
+        if read == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        done += read;
+    }
+    Ok(())
+}
+
+/// Receives one message of at most `cap` bytes and leaves the stream right after it.
+pub async fn receive_message<T: AsyncRead + Unpin>(io: &mut T, cap: usize, native: Native) -> io::Result<Vec<u8>> {
+    let (mut state, mut input, mut output) = (Carried::new(cap), Vec::new(), Vec::new());
+    loop {
+        let count = state.need() as usize;
+        if count == 0 || count > MAX_BODY {
+            return Err(invalid("native receive broke its contract"));
+        }
+        fill(io, &mut input, count).await?;
+        let mut status = state.step(native, &input[..count], &mut output)?;
+        if status == NEED_OUTPUT {
+            let total = state.need() as usize;
+            if total <= output.capacity() || total > cap {
+                return Err(invalid("native receive broke its contract"));
+            }
+            let declared = state.0[2] as usize;
+            let capacity = output.capacity().saturating_mul(2).max(total).min(declared.max(total));
+            output.try_reserve_exact(capacity - output.len()).map_err(io::Error::other)?;
+            status = state.step(native, &input[..count], &mut output)?;
+        }
+        match status {
+            DONE => return Ok(output),
+            NEED_INPUT => {}
+            _ => return Err(invalid("native receive broke its contract")),
+        }
+    }
+}
