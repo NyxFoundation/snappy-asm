@@ -84,10 +84,9 @@ jobs:
           CANDIDATES: ${{ inputs.candidates }}
           INPUT: ${{ inputs.input }}
           WAITS: ${{ inputs.waits }}
-          TRIALS: 60
+          TRIALS: 80
         run: |
           python3 experiments/message-receive/resume_tests.py
-          python3 experiments/receive-speed/crc_run.py "$RUNNER_TEMP/message-receive"
           python3 experiments/message-receive/run.py "$RUNNER_TEMP/message-receive" --each-only
       - name: Preserve measurements without any wire payload
         if: always() && steps.cpu.outputs.wanted == 'true' && !inputs.placement_only
