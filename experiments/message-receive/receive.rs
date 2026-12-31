@@ -87,19 +87,18 @@ impl Carried {
     }
 }
 
-/// Awaits `count` bytes at the front of `buffer`, which grows only as they arrive. Its
-/// bytes are cleared once, when it first reaches them, and overwritten from then on.
+/// Awaits `count` bytes at the front of `buffer`. It grows only when it is full, to twice
+/// what has arrived or one `INPUT_STEP`, and clears new bytes once; later frames overwrite
+/// them.
 async fn fill<T: AsyncRead + Unpin>(io: &mut T, buffer: &mut Vec<u8>, count: usize) -> io::Result<()> {
     let mut done = 0;
     while done < count {
-        let end = count.min(done + INPUT_STEP);
-        if end > buffer.len() {
-            if end > buffer.capacity() {
-                let capacity = buffer.capacity().saturating_mul(2).max(end).min(count);
-                buffer.try_reserve_exact(capacity - buffer.len()).map_err(io::Error::other)?;
-            }
-            buffer.resize(end, 0);
+        if done == buffer.len() {
+            let length = done.saturating_mul(2).max(INPUT_STEP).min(count);
+            buffer.try_reserve_exact(length - done).map_err(io::Error::other)?;
+            buffer.resize(length, 0);
         }
+        let end = buffer.len().min(count);
         let read = io.read(&mut buffer[done..end]).await?;
         if read == 0 {
             return Err(io::ErrorKind::UnexpectedEof.into());
