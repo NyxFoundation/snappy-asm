@@ -6,6 +6,8 @@ import Kraken.Tactics
 public section
 namespace SnappyAsm.X64
 
+open Kraken.X64
+
 open Kraken (WellFormedLayout)
 
 section
@@ -54,8 +56,7 @@ theorem shr3_step {a : Reg64}
   kstep 0
   tactic =>
   simp (config := { zetaDelta := true }) only
-  intro af of
-  simpa [Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
+  simpa [Kraken.Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
     BitVec.take, BitVec.drop] using h _
 
 theorem shl_cl_step {a : Reg64} {count : Nat}
@@ -66,17 +67,17 @@ theorem shl_cl_step {a : Reg64} {count : Nat}
     Runs ⟨stateOf s g f m, (exe).addrOf i⟩ := by
   refine step_at hd ?_
   simp only [Directive.interp, Instr.interp, Operation.interp, RegOrMem.interp,
-    ShiftCountExpr.interpMasked, ShiftCountExpr.interp, stateOf, hc, Effects.All]
+    ShiftCountExpr.interpMasked, ShiftCountExpr.interp, stateOf, hc, Kraken.Effects.All]
   split
   · rename_i hz
     have hz' : count = 0 := by simpa using hz
     subst hz'
-    simpa [Effects.All, MachineData.set, MachineData.setReg, Reg64s.set, get_low] using h f
+    simpa [Kraken.Effects.All, MachineData.set, MachineData.setReg, Reg64s.set, get_low] using h f
   · intro af
     split
-    · simpa [Effects.All, MachineData.set, MachineData.setReg, Reg64s.set, get_low] using h _
+    · simpa [Kraken.Effects.All, MachineData.set, MachineData.setReg, Reg64s.set, get_low] using h _
     · intro of
-      simpa [Effects.All, MachineData.set, MachineData.setReg, Reg64s.set, get_low] using h _
+      simpa [Kraken.Effects.All, MachineData.set, MachineData.setReg, Reg64s.set, get_low] using h _
 
 theorem ja_step {l : String} {x y : BitVec 64} (k : Nat)
     (hd : P[i]? = some (ins (.jcc .a l))) (hk : P.findIdx? (·.isLabel l) = some k)

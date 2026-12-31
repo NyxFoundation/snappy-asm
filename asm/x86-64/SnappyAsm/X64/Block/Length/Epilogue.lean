@@ -2,6 +2,8 @@ import SnappyAsm.X64.Block.Length.Initialize
 
 namespace SnappyAsm.X64.Block.Length
 
+open Kraken.X64
+
 open Kraken (WellFormedLayout)
 
 section

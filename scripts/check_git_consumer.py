@@ -13,6 +13,10 @@ fn main() {
     assert_eq!(snappy_asm::decompress_block(&[3, 8, 97, 98, 99], 3).unwrap(), b"abc");
     assert!(snappy_asm::decompress_block(&[3, 8, 97, 98, 99], 2).is_err());
     assert_eq!(snappy_asm::block_length(&[3]).unwrap(), 3);
+    let cpu = snappy_asm::Clmul::detect().expect("the check needs a CPU with PCLMULQDQ");
+    let mut copied = [std::mem::MaybeUninit::uninit(); 3];
+    let (crc, written) = cpu.copy_crc32c(b"abc", &mut copied).unwrap();
+    assert_eq!((crc, &*written), (cpu.masked_crc32c(b"abc").unwrap(), &b"abc"[..]));
     let limits = snappy_asm::FrameLimits { max_output: 3, max_compressed: 64 };
     let mut frame = b"\\xff\\x06\\0\\0sNaPpY\\x01\\x07\\0\\0".to_vec();
     frame.extend_from_slice(&snappy_asm::masked_crc32c(b"abc").unwrap().to_le_bytes());

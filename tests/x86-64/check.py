@@ -45,6 +45,24 @@ def oracle(executable, values):
     return numbers
 
 
+def fold(lib, call, ctx_type, storage, data, expected):
+    """Both folding entries agree with the specification; the copy stays inside its output."""
+    for entry in (lib.nyx_snappy_v1_masked_crc32c_clmul, lib.nyx_snappy_v1_copy_crc32c_clmul):
+        copies = entry == lib.nyx_snappy_v1_copy_crc32c_clmul
+        output = ctypes.create_string_buffer(b"\x3c" * (len(data) + 2))
+        ctx = ctx_type(*(0x7654321012345678 ^ i for i in range(32)))
+        ctx[10], ctx[11] = ctypes.addressof(storage) + 1, len(data)
+        if copies:
+            ctx[12] = ctypes.addressof(output) + 1
+        before = list(ctx)
+        assert call(ctx, entry) == 0
+        assert list(ctx)[10:13] == [0, expected, len(data)]
+        assert all(ctx[i] == before[i] for i in range(32) if i not in (10, 11, 12))
+        assert storage.raw == b"\x55" + data + b"\xaa\x00"
+        written = data if copies else b"\x3c" * len(data)
+        assert output.raw == b"\x3c" + written + b"\x3c\x00"
+
+
 def differential(library):
     values = corpus()
     lean = oracle(ROOT / ".lake/build/bin/oracle", values)
@@ -65,7 +83,8 @@ def differential(library):
         assert list(ctx)[10:13] == [0, expected, len(data)]
         assert all(ctx[i] == before[i] for i in range(32) if i not in (10, 11, 12))
         assert storage.raw == b"\x55" + data + b"\xaa\x00"
-    print(f"CRC differential: {len(values)} Lean/native cases, {len(snap)} snap cases")
+        fold(lib, call, ctx_type, storage, data, expected)
+    print(f"CRC differential: {len(values)} Lean/native cases for three entries, {len(snap)} snap cases")
 
 
 def mutations(cc, original, temporary):
@@ -76,6 +95,13 @@ def mutations(cc, original, temporary):
         ("masked-crc32c", "xorl 15360(%r8,%rcx,4)", "xorl 14336(%r8,%rcx,4)", "slice-index"),
         ("masked-crc32c", "$2726488792", "$2726488793", "mask"),
         ("masked-crc32c", ".Lsnappy_crc_finish:\n", ".Lsnappy_crc_finish:\nmovzbq (%rsi), %rax\n", "crc-overrun"),
+        ("masked-crc32c-clmul", "$7311508529481777152", "$7311508533776744448", "fold-constant"),
+        ("masked-crc32c-clmul", "$4394350321", "$4394350323", "barrett-constant"),
+        ("masked-crc32c-clmul", "pclmulqdq $16", "pclmulqdq $0", "barrett-quadword"),
+        ("masked-crc32c-clmul", "jb .Lsnappy_fold_done", "nop", "fold-overrun"),
+        ("copy-crc32c-clmul", "movb %al, (%rdx)", "movb %al, 1(%rdx)", "copy-overrun"),
+        ("copy-crc32c-clmul", "cmpq $16, %rcx", "cmpq $15, %rcx", "copy-vector-overrun"),
+        ("copy-crc32c-clmul", ".Lsnappy_copy_done:\n", ".Lsnappy_copy_done:\nmovq $0, %rbx\n", "copy-callee-clobber"),
         ("read-u24", "ret", "movq $0, 8(%rdi)\nret", "context-clobber"),
         ("read-u24", "ret", "movq $0, %rbx\nret", "callee-clobber"),
     ]

@@ -1,6 +1,8 @@
 import SnappyAsm.X64.Frame.Machine
 
 namespace SnappyAsm.X64.Frame
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 
 section
@@ -18,8 +20,7 @@ theorem shr1_step {a : Reg64}
   kstep 0
   tactic =>
   simp (config := { zetaDelta := true }) only
-  intro af
-  simpa [Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
+  simpa [Kraken.Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
     BitVec.take, BitVec.drop] using h _
 
 theorem shr8_step {a : Reg64}
@@ -31,8 +32,7 @@ theorem shr8_step {a : Reg64}
   kstep 0
   tactic =>
   simp (config := { zetaDelta := true }) only
-  intro af of
-  simpa [Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
+  simpa [Kraken.Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
     BitVec.take, BitVec.drop] using h _
 
 theorem shr15_step {a : Reg64}
@@ -44,8 +44,7 @@ theorem shr15_step {a : Reg64}
   kstep 0
   tactic =>
   simp (config := { zetaDelta := true }) only
-  intro af of
-  simpa [Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
+  simpa [Kraken.Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
     BitVec.take, BitVec.drop] using h _
 
 theorem shl8_step {a : Reg64}
@@ -57,8 +56,7 @@ theorem shl8_step {a : Reg64}
   kstep 0
   tactic =>
   simp (config := { zetaDelta := true }) only
-  intro af of
-  simpa [Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
+  simpa [Kraken.Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
     BitVec.take, BitVec.drop] using h _
 
 theorem shl16_step {a : Reg64}
@@ -70,8 +68,7 @@ theorem shl16_step {a : Reg64}
   kstep 0
   tactic =>
   simp (config := { zetaDelta := true }) only
-  intro af of
-  simpa [Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
+  simpa [Kraken.Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
     BitVec.take, BitVec.drop] using h _
 
 theorem shl17_step {a : Reg64}
@@ -83,8 +80,7 @@ theorem shl17_step {a : Reg64}
   kstep 0
   tactic =>
   simp (config := { zetaDelta := true }) only
-  intro af of
-  simpa [Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
+  simpa [Kraken.Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
     BitVec.take, BitVec.drop] using h _
 
 end

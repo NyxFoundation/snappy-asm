@@ -2,6 +2,8 @@ import SnappyAsm.X64.Block.Memory
 import SnappyAsm.X64.Block.Program
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open Std.ExtHashMap
 
@@ -27,11 +29,11 @@ theorem load_half_step {r a : Reg64} {d : Int64} (start : Nat)
   change ((at_ a d).interp g ((exe).addrOf i...(exe).addrOf (i + 1))).zeroExtend 64 = p +
     .ofNat 64 start at addr
   simp only [Directive.interp, Instr.interp, Operation.interp,
-    RegOrMem.interp, Effects.All]
+    RegOrMem.interp, Kraken.Effects.All]
   change (MachineData.load (stateOf s g f m) _ .W16 _).All _
   rw [addr, load_sep (stateOf s g f m) _ .W16 _ _ _
     (slice_sep start 2 hm room bound) (slice_length B start 2 room),
-    Effects.All_require_read_access]
+    Kraken.Effects.All_require_read_access]
   exact next
 
 theorem load_dword_step {r a : Reg64} {d : Int64} (start : Nat)
@@ -48,11 +50,11 @@ theorem load_dword_step {r a : Reg64} {d : Int64} (start : Nat)
   change ((at_ a d).interp g ((exe).addrOf i...(exe).addrOf (i + 1))).zeroExtend 64 = p +
     .ofNat 64 start at addr
   simp only [Directive.interp, Instr.interp, Operation.interp, Operand.interp,
-    RegOrMem.interp, Effects.All]
+    RegOrMem.interp, Kraken.Effects.All]
   change (MachineData.load (stateOf s g f m) _ .W32 _).All _
   rw [addr, load_sep (stateOf s g f m) _ .W32 _ _ _
     (slice_sep start 4 hm room bound) (slice_length B start 4 room),
-    Effects.All_require_read_access]
+    Kraken.Effects.All_require_read_access]
   exact next
 
 theorem load_word_step {r a : Reg64} {d : Int64} (start : Nat)
@@ -69,11 +71,11 @@ theorem load_word_step {r a : Reg64} {d : Int64} (start : Nat)
   change ((at_ a d).interp g ((exe).addrOf i...(exe).addrOf (i + 1))).zeroExtend 64 = p +
     .ofNat 64 start at addr
   simp only [Directive.interp, Instr.interp, Operation.interp, Operand.interp,
-    RegOrMem.interp, Effects.All]
+    RegOrMem.interp, Kraken.Effects.All]
   change (MachineData.load (stateOf s g f m) _ .W64 _).All _
   rw [addr, load_sep (stateOf s g f m) _ .W64 _ _ _
     (slice_sep start 8 hm room bound) (slice_length B start 8 room),
-    Effects.All_require_read_access]
+    Kraken.Effects.All_require_read_access]
   exact next
 
 /-- Store an exact eight-byte sequence at any byte position, preserving the rest. -/
@@ -88,7 +90,7 @@ theorem store_word_step {r a : Reg64} {d : Int64} (start : Nat) (bytes : List UI
     Runs ⟨stateOf s g f m, (exe).addrOf i⟩ := by
   refine step_at code ?_
   rw [← get_low] at value
-  simp only [Directive.interp, Instr.interp, Effects.All,
+  simp only [Directive.interp, Instr.interp, Kraken.Effects.All,
     Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set, stateOf, value]
   change (MachineData.store (stateOf s g f m) _ (BitVec.ofInt 64 (Int.ofBytes bytes)) _).All _
   have addr := addr_eq _ _ d address
@@ -98,7 +100,7 @@ theorem store_word_step {r a : Reg64} {d : Int64} (start : Nat) (bytes : List UI
     .ofNat 64 start at addr
   rw [addr, store_sep (stateOf s g f m) _ .W64 _ _ _ _
     (slice_sep start 8 hm room bound) (slice_length B start 8 room),
-    Effects.All_require_write_access]
+    Kraken.Effects.All_require_write_access]
   have stored := Mem.storeInt_sep _ 8 _ _ m
     ⟨slice_sep start 8 hm room bound, slice_length B start 8 room⟩
     (BitVec.ofInt 64 (Int.ofBytes bytes)).toInt
@@ -116,7 +118,7 @@ theorem store_dword_step {r a : Reg64} {d : Int64} (start : Nat) (bytes : List U
       Runs ⟨stateOf s g f m', (exe).addrOf (i + 1)⟩) :
     Runs ⟨stateOf s g f m, (exe).addrOf i⟩ := by
   refine step_at code ?_
-  simp only [Directive.interp, Instr.interp, Effects.All,
+  simp only [Directive.interp, Instr.interp, Kraken.Effects.All,
     Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set, stateOf, value]
   change (MachineData.store (stateOf s g f m) _ (BitVec.ofInt 32 (Int.ofBytes bytes)) _).All _
   have addr := addr_eq _ _ d address
@@ -126,7 +128,7 @@ theorem store_dword_step {r a : Reg64} {d : Int64} (start : Nat) (bytes : List U
     .ofNat 64 start at addr
   rw [addr, store_sep (stateOf s g f m) _ .W32 _ _ _ _
     (slice_sep start 4 hm room bound) (slice_length B start 4 room),
-    Effects.All_require_write_access]
+    Kraken.Effects.All_require_write_access]
   have stored := Mem.storeInt_sep _ 4 _ _ m
     ⟨slice_sep start 4 hm room bound, slice_length B start 4 room⟩
     (BitVec.ofInt 32 (Int.ofBytes bytes)).toInt
@@ -144,7 +146,7 @@ theorem store_half_step {r a : Reg64} {d : Int64} (start : Nat) (bytes : List UI
       Runs ⟨stateOf s g f m', (exe).addrOf (i + 1)⟩) :
     Runs ⟨stateOf s g f m, (exe).addrOf i⟩ := by
   refine step_at code ?_
-  simp only [Directive.interp, Instr.interp, Effects.All,
+  simp only [Directive.interp, Instr.interp, Kraken.Effects.All,
     Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set, stateOf, value]
   change (MachineData.store (stateOf s g f m) _ (BitVec.ofInt 16 (Int.ofBytes bytes)) _).All _
   have addr := addr_eq _ _ d address
@@ -154,7 +156,7 @@ theorem store_half_step {r a : Reg64} {d : Int64} (start : Nat) (bytes : List UI
     .ofNat 64 start at addr
   rw [addr, store_sep (stateOf s g f m) _ .W16 _ _ _ _
     (slice_sep start 2 hm room bound) (slice_length B start 2 room),
-    Effects.All_require_write_access]
+    Kraken.Effects.All_require_write_access]
   have stored := Mem.storeInt_sep _ 2 _ _ m
     ⟨slice_sep start 2 hm room bound, slice_length B start 2 room⟩
     (BitVec.ofInt 16 (Int.ofBytes bytes)).toInt

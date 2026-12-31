@@ -2,6 +2,8 @@ import SnappyAsm.X64.Frame.U24.Correctness
 import SnappyAsm.X64.Frame.Crc.Correctness
 
 namespace SnappyAsm.X64.Frame.Concrete
+
+open Kraken.X64
 open Kraken (Layout WellFormedLayout)
 open Kraken.X64 Kraken.X64.Stack Kraken.X64.SysV
 open SnappyAsm.Spec Std.ExtHashMap
@@ -10,7 +12,7 @@ set_option maxRecDepth 8192
 set_option maxHeartbeats 200000
 
 @[instance_reducible] def unitLayout (P : Program) : Layout P :=
-  ⟨425, fun _ => 1, fun _ => by decide⟩
+  ⟨425, fun _ => 1, fun _ => by decide, fun _ => 0⟩
 
 theorem data_size (b : ByteArray) [Layout ([.byteArray b] : Program)] :
     Kraken.Program.size ([.byteArray b] : Program) = b.size := by
@@ -19,10 +21,13 @@ theorem data_size (b : ByteArray) [Layout ([.byteArray b] : Program)] :
 instance crcLayout : WellFormedLayout Crc.program where
   toLayout := unitLayout Crc.program
   no_overflow := by
-    rw [Crc.program, Kraken.Program.size_append]
-    rw [data_size]
+    rw [show Kraken.Program.size Crc.program (layout := unitLayout Crc.program) =
+      Kraken.Program.size (Crc.code ++ [.byteArray ⟨crcTableBytes.toArray⟩])
+        (layout := unitLayout _) by rw [Crc.program_code]]
+    rw [Kraken.Program.size_append, data_size]
     have codeSize : @Kraken.Program.size _ _ Crc.code
-        ((unitLayout Crc.program).take Crc.code) = 87 := by rfl
+        ((unitLayout (Crc.code ++ [.byteArray ⟨crcTableBytes.toArray⟩])).take Crc.code) = 87 := by
+      rfl
     rw [codeSize]
     simp only [ByteArray.size, List.size_toArray, crcTableBytes_length]
     decide

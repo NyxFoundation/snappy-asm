@@ -12,6 +12,8 @@ line. -/
 
 namespace SnappyAsm.X64
 
+open Kraken.X64
+
 /-- A 64-bit instruction as a kraken directive. -/
 abbrev ins (op : Operation .W64) : Directive := .instr (.regular .W64 .W64 op)
 

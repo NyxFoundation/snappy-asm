@@ -1,14 +1,16 @@
 import SnappyAsm.X64.Frame.Crc.Pair
 
 namespace SnappyAsm.X64.Frame.Crc
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open SnappyAsm.Spec
 
-def pairsStart (n : Nat) : Nat := if n = 0 then 59 else 13 + 6 * (8 - n)
+def pairsStart (n : Nat) : Nat := if n = 0 then 55 else 9 + 6 * (8 - n)
 
 section
-variable [WellFormedLayout program]
-local notation "exe" => Kraken.Program.toExecutable program
+variable [WellFormedLayout tableProgram]
+local notation "exe" => Kraken.Program.toExecutable tableProgram
 
 theorem pairs_exec (n : Nat) (hn : n ≤ 8) (s : MachineData) (p : BitVec 64)
     (R : Mem 64 → Prop) (hm : s.dmem =⋆ Eq (crcTableBytes.At p) ⋆ R)
@@ -16,7 +18,7 @@ theorem pairs_exec (n : Nat) (hn : n ≤ 8) (s : MachineData) (p : BitVec 64)
     (ha : s.regs.r10.toBitVec = a.zeroExtend 64)
     (hb : s.regs.r9.toBitVec = b.zeroExtend 64) :
     Eventually (step1 exe)
-      (fun st => workSaved st.data = workSaved s ∧ st.pc = (exe).addrOf 59 ∧
+      (fun st => workSaved st.data = workSaved s ∧ st.pc = (exe).addrOf 55 ∧
         st.data.regs.r10.toBitVec =
           (a ^^^ wordSlice 8 n s.regs.rax.toBitVec).zeroExtend 64 ∧
         st.data.regs.r9.toBitVec =
@@ -27,7 +29,7 @@ theorem pairs_exec (n : Nat) (hn : n ≤ 8) (s : MachineData) (p : BitVec 64)
     exact Eventually.done _ ⟨rfl, rfl, by simpa [wordSlice] using ha,
       by simpa [wordSlice] using hb⟩
   | succ n ih =>
-    change Eventually (step1 exe) _ ⟨s, (exe).addrOf (13 + 6 * (8 - (n + 1)))⟩
+    change Eventually (step1 exe) _ ⟨s, (exe).addrOf (9 + 6 * (8 - (n + 1)))⟩
     refine eventually_trans _ _ _ _ (pair4_exec (8 - (n + 1)) (by omega) s p R hm hp) ?_
     rintro ⟨t, pc⟩ ⟨hk, hpc, hra, hrd, h10, h9⟩
     have i1 : 15 - (8 - (n + 1)) = 8 + n := by omega
@@ -51,7 +53,7 @@ theorem pairs_exec (n : Nat) (hn : n ≤ 8) (s : MachineData) (p : BitVec 64)
         exact h
       have ptr : u.regs.r8.toBitVec = p :=
         (congrArg (fun v => v.regs.r8.toBitVec) keep).trans hp
-      have next : 19 + 6 * (8 - (n + 1 + 1)) = pairsStart (n + 1) := by
+      have next : 15 + 6 * (8 - (n + 1 + 1)) = pairsStart (n + 1) := by
         simp only [pairsStart, Nat.add_eq_zero_iff, Nat.one_ne_zero, and_false, ite_false]
         omega
       rw [next] at hpc

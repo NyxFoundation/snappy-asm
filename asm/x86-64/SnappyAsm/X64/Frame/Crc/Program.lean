@@ -6,6 +6,8 @@ public import SnappyAsm.Spec.CrcTable
 @[expose] public section
 namespace SnappyAsm.X64.Frame.Crc
 
+open Kraken.X64
+
 def symbol : String := "nyx_snappy_v1_masked_crc32c"
 def tableSymbol : String := "nyx_snappy_crc32c_table"
 abbrev ins32 (op : Operation .W32) : Directive := .instr (.regular .W64 .W32 op)
@@ -66,18 +68,32 @@ def finishCode : Program :=
    ins (.mov (.mem (at_ .rdi 88)) (.reg .r10)),
    ins (.mov (.mem (at_ .rdi 96)) (.reg .r11)), ins .ret]
 
-def code : Program :=
+/-- Loads the input, its length and the initial register from the context. -/
+def entryCode : Program :=
   [.label symbol,
    ins (.mov (.reg .rsi) (.mem (at_ .rdi 80))),
    ins (.mov (.reg .r11) (.mem (at_ .rdi 88))),
-   ins (.mov (.reg .r10) (.imm (.int64 0xffffffff))),
-   ins (.lea .r8 ⟨some .rip, none,
+   ins (.mov (.reg .r10) (.imm (.int64 0xffffffff)))]
+
+/-- Continues the register in R10 over the R11 bytes at RSI, publishes the masked checksum and
+returns. The folding programs end in it too. -/
+def loopCode : Program :=
+  [ins (.lea .r8 ⟨some .rip, none,
      .sub (.label tableSymbol) .after_current_instruction⟩),
    ins (.cmp (.reg .r11) (.imm (.int64 16))),
    ins (.jcc .c ".Lsnappy_crc_tail")] ++
   bulkCode ++ tailCode ++ finishCode ++
   [.label tableSymbol]
 
-def program : Program := code ++ [.byteArray ⟨SnappyAsm.Spec.crcTableBytes.toArray⟩]
+def tableProgram : Program := loopCode ++ [.byteArray ⟨SnappyAsm.Spec.crcTableBytes.toArray⟩]
+
+def program : Program := entryCode ++ tableProgram
+
+/-- The instructions and labels, without the table. -/
+def code : Program := entryCode ++ loopCode
+
+theorem program_code :
+    program = code ++ [.byteArray ⟨SnappyAsm.Spec.crcTableBytes.toArray⟩] := by
+  rw [program, tableProgram, code, List.append_assoc]
 
 end SnappyAsm.X64.Frame.Crc

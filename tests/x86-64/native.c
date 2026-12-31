@@ -65,6 +65,29 @@ static void crc_case(nyx_snappy_context *ctx, const uint8_t *in, size_t len) {
     preserved(ctx);
 }
 
+static void fold_case(nyx_snappy_context *ctx, const uint8_t *in, size_t len) {
+    const uint32_t expected = reference_crc(in, len);
+    initialize(ctx);
+    ctx->words[10] = (uintptr_t)in;
+    ctx->words[11] = len;
+    assert(nyx_snappy_test_abi(ctx, nyx_snappy_v1_masked_crc32c_clmul) == 0);
+    assert(ctx->words[10] == 0 && ctx->words[11] == expected && ctx->words[12] == len);
+    preserved(ctx);
+}
+
+static void copy_case(nyx_snappy_context *ctx, const uint8_t *in, uint8_t *out, size_t len) {
+    const uint32_t expected = reference_crc(in, len);
+    initialize(ctx);
+    if (len) memset(out, 0x3c, len);
+    ctx->words[10] = (uintptr_t)in;
+    ctx->words[11] = len;
+    ctx->words[12] = (uintptr_t)out;
+    assert(nyx_snappy_test_abi(ctx, nyx_snappy_v1_copy_crc32c_clmul) == 0);
+    assert(ctx->words[10] == 0 && ctx->words[11] == expected && ctx->words[12] == len);
+    if (len) assert(memcmp(in, out, len) == 0);
+    preserved(ctx);
+}
+
 struct guarded { uint8_t *mapping, *data; size_t size, page; };
 
 static struct guarded guarded(size_t size, int end) {
@@ -77,6 +100,31 @@ static struct guarded guarded(size_t size, int end) {
 }
 
 static void release(struct guarded buf) { assert(munmap(buf.mapping, buf.size) == 0); }
+
+/* Every length around the block, lane and tail boundaries, each buffer against an
+ * inaccessible page on either side. */
+static size_t fold_tests(void) {
+    size_t count = 0;
+    uint64_t random = UINT64_C(0x9e3779b97f4a7c15);
+    nyx_snappy_context ctx;
+    for (size_t len = 0; len <= 4096; len += len < 420 ? 1 : 613)
+        for (int ends = 0; ends < 4; ++ends) {
+            struct guarded in = guarded(len, ends & 1), out = guarded(len, ends >> 1);
+            for (size_t i = 0; i < len; ++i) {
+                random ^= random << 13; random ^= random >> 7; random ^= random << 17;
+                in.data[i] = (uint8_t)random;
+            }
+            assert(mprotect(in.mapping + in.page, in.page, PROT_READ) == 0);
+            fold_case(&ctx, in.data, len);
+            copy_case(&ctx, in.data, out.data, len);
+            release(in);
+            release(out);
+            count += 2;
+        }
+    fold_case(&ctx, NULL, 0);
+    copy_case(&ctx, NULL, NULL, 0);
+    return count + 2;
+}
 
 static size_t guard_tests(void) {
     const size_t lengths[] = {0, 1, 2, 3, 7, 8, 15, 16, 31, 32, 63, 64, 255, 256, 1024, 4096};
@@ -142,7 +190,8 @@ static void u64_rejection(void) {
 
 int main(int argc, char **argv) {
     (void)argv;
-    const size_t guards = guard_tests();
+    assert(__builtin_cpu_supports("pclmul"));
+    const size_t guards = guard_tests() + fold_tests();
     u64_rejection();
     if (argc == 1) u24_exhaustive();
     printf("Native checks: %zu guard/ABI cases, 10192 u64 cases%s\n", guards,

@@ -3,6 +3,8 @@ import SnappyAsm.Spec.Block.Length
 
 namespace SnappyAsm.X64.Block.Length
 
+open Kraken.X64
+
 open SnappyAsm.Spec.Block.Length
 
 /-- The executable Snappy length specification, with the public ABI's error projection. -/

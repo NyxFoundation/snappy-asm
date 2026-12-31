@@ -3,6 +3,8 @@ import SnappyAsm.X64.Frame.ByteMemory
 
 namespace SnappyAsm.X64.Frame
 
+open Kraken.X64
+
 open Kraken (WellFormedLayout)
 open Std.ExtHashMap
 

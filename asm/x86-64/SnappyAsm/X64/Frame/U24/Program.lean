@@ -5,6 +5,8 @@ public import SnappyAsm.X64.Common.Program
 @[expose] public section
 namespace SnappyAsm.X64.Frame.U24
 
+open Kraken.X64
+
 def readSymbol : String := "nyx_snappy_v1_read_u24_le"
 def writeSymbol : String := "nyx_snappy_v1_write_u24_le"
 

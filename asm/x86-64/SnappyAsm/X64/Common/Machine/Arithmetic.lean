@@ -9,6 +9,8 @@ public section
 
 namespace SnappyAsm.X64
 
+open Kraken.X64
+
 open Kraken (WellFormedLayout)
 
 section
@@ -38,8 +40,7 @@ theorem shr6_step {a : Reg64}
   kstep 0
   tactic =>
   simp (config := { zetaDelta := true }) only
-  intro af of
-  simpa [Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
+  simpa [Kraken.Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
     BitVec.take, BitVec.drop] using h _
 
 theorem xor_const_step {a : Reg64} {v : Int64}

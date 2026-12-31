@@ -2,6 +2,8 @@ import SnappyAsm.X64.Block.LiteralWords
 import SnappyAsm.X64.Block.VectorMemory
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open Std.ExtHashMap
 set_option maxRecDepth 10000

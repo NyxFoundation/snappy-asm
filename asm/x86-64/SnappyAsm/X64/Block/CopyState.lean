@@ -1,6 +1,8 @@
 import SnappyAsm.X64.Block.MemorySteps
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Std.ExtHashMap
 
 /-- Copy loops may change cursors, scratch registers, arithmetic flags and

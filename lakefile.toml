@@ -5,7 +5,7 @@ defaultTargets = ["SnappyAsm", "SnappyAsmX64", "emit", "oracle"]
 [[require]]
 name = "Kraken"
 git = "https://github.com/AeneasVerif/kraken"
-rev = "58b530af382b0739e72531ff0a153f284b792873"
+rev = "731afe19bf6296926bd1e38f134975c8498fdbfd"
 
 [[lean_lib]]
 name = "SnappyAsm"

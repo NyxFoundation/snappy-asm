@@ -1,10 +1,12 @@
 import SnappyAsm.X64.Frame.Crc.TailLoop
 
 namespace SnappyAsm.X64.Frame.Crc
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open SnappyAsm.Spec Std.ExtHashMap
 
-def loopStart (n : Nat) : Nat := if n < 16 then 64 else 7
+def loopStart (n : Nat) : Nat := if n < 16 then 60 else 3
 
 theorem split_sixteen {m : Mem 64} (B : List UInt8) (p table : BitVec 64)
     (R : Mem 64 → Prop) (hl : 16 ≤ B.length) (hu : B.length ≤ 2 ^ 64)
@@ -18,8 +20,8 @@ theorem split_sixteen {m : Mem 64} (B : List UInt8) (p table : BitVec 64)
   exact hm
 
 section
-variable [WellFormedLayout program]
-local notation "exe" => Kraken.Program.toExecutable program
+variable [WellFormedLayout tableProgram]
+local notation "exe" => Kraken.Program.toExecutable tableProgram
 
 theorem loop_exec (B : List UInt8) (p table : BitVec 64) (R : Mem 64 → Prop)
     (s : MachineData) (c : BitVec 32) (hl : B.length < 2 ^ 64)
@@ -27,7 +29,7 @@ theorem loop_exec (B : List UInt8) (p table : BitVec 64) (R : Mem 64 → Prop)
     (hsi : s.regs.rsi.toBitVec = p) (hn : s.regs.r11.toBitVec = .ofNat 64 B.length)
     (hc : s.regs.r10.toBitVec = c.zeroExtend 64) (hp : s.regs.r8.toBitVec = table) :
     Eventually (step1 exe)
-      (fun st => loopSaved st.data = loopSaved s ∧ st.pc = (exe).addrOf 75 ∧
+      (fun st => loopSaved st.data = loopSaved s ∧ st.pc = (exe).addrOf 71 ∧
         st.data.regs.r10.toBitVec = (crcBytes c B).zeroExtend 64)
       ⟨s, (exe).addrOf (loopStart B.length)⟩ := by
   induction hlen : B.length using Nat.strongRecOn generalizing B p R s c with

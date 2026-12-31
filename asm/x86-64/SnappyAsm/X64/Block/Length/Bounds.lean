@@ -3,6 +3,8 @@ import SnappyAsm.X64.Block.Length.VarintArithmetic
 
 namespace SnappyAsm.X64.Block.Length
 
+open Kraken.X64
+
 open SnappyAsm.Spec.Block.Length
 open SnappyAsm.Spec.Block.Length
 

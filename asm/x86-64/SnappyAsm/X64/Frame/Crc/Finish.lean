@@ -3,6 +3,8 @@ import SnappyAsm.X64.Frame.Crc.Rip
 import SnappyAsm.X64.Frame.Return
 
 namespace SnappyAsm.X64.Frame.Crc
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open SnappyAsm.Spec
 
@@ -39,16 +41,16 @@ theorem mask_arithmetic (c : BitVec 32) :
   exact mask_extend _
 
 section
-variable [WellFormedLayout program]
-local notation "exe" => Kraken.Program.toExecutable program
+variable [WellFormedLayout tableProgram]
+local notation "exe" => Kraken.Program.toExecutable tableProgram
 
 theorem mask_exec (s : MachineData) (c : BitVec 32)
     (hc : s.regs.r10.toBitVec = c.zeroExtend 64) :
     Eventually (step1 exe)
       (fun st => saved st.data = saved s ∧ st.data.dmem = s.dmem ∧
-        st.pc = (exe).addrOf 87 ∧ st.data.regs.rax = 0 ∧
+        st.pc = (exe).addrOf 83 ∧ st.data.regs.rax = 0 ∧
         st.data.regs.r10.toBitVec = (maskCrc (c ^^^ 0xffffffff#32)).zeroExtend 64 ∧
-        st.data.regs.r11 = s.regs.r11) ⟨s, (exe).addrOf 77⟩ := by
+        st.data.regs.r11 = s.regs.r11) ⟨s, (exe).addrOf 73⟩ := by
   refine const_step rfl rfl ?_
   refine xor_step rfl ?_
   intro f1

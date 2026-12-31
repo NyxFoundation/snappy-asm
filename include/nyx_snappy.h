@@ -23,6 +23,16 @@ uint64_t nyx_snappy_v1_write_u24_le(nyx_snappy_context *ctx);
 /* in: [10] input pointer, [11] length; out: 0/masked-crc/length; return 0
  * A zero length allows a null input pointer. */
 uint64_t nyx_snappy_v1_masked_crc32c(nyx_snappy_context *ctx);
+/* The two entries below use PCLMULQDQ. Call them only after checking the CPU for it
+ * (CPUID leaf 1, ECX bit 1); without it they raise an invalid-opcode exception.
+ * See docs/design/crc-folding.md.
+ *
+ * Same contract as nyx_snappy_v1_masked_crc32c. */
+uint64_t nyx_snappy_v1_masked_crc32c_clmul(nyx_snappy_context *ctx);
+/* in: [10] input pointer, [11] length, [12] output pointer, disjoint from the input
+ * out: 0/masked-crc/length, and the input copied to the output; return 0
+ * The output needs exactly `length` bytes and may be uninitialized. */
+uint64_t nyx_snappy_v1_copy_crc32c_clmul(nyx_snappy_context *ctx);
 
 /* in: [10] input pointer, [11] compressed byte length
  * out: success 0/declared-u32-length/header-bytes; malformed 1/0/0.
