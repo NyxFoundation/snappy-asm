@@ -19,6 +19,8 @@ The only design reference is goldilocks-asm at
 `bc925c1a35a77a0c6babf1a7dde0df4e81d3f900`: write an executable specification,
 represent instructions as a Lean `Program`, prove total refinement in Kraken's
 small-step semantics, and print that exact program as deterministic assembly.
+The copied common files and their public source commit are listed in the
+[frame primitives provenance](frame-primitives.md#provenance-and-integration-boundary).
 No bitminetech asm-snappy implementation or proof is incorporated.
 
 Use the family name `SnappyAsm`, `lean/SnappyAsm/Spec` for pure specifications,
@@ -38,6 +40,7 @@ their proof obligations can be independently reviewed.
 | Order | Unit and required result | Size | Confidence |
 | --- | --- | --- | --- |
 | 1 | u24 LE read/write and masked CRC-32C, exact bytes/results for all values and finite byte lists, total execution, frame preservation, SysV return | 3–8 days | High; straight-line access and a byte-loop invariant |
+| 1b | CPU-independent table CRC, table/spec correspondence and the same all-input result, termination, memory and SysV guarantees | 4–10 days | Moderate; slicing algebra, table ownership and hardware throughput need evidence |
 | 2a | Raw Snappy preamble, tags, literal length fields, bounded input/output cursor primitives | 4–8 days | High/moderate; every malformed prefix and integer boundary |
 | 2b | Literal copies and copy-1/copy-2/copy-4, including overlapping backreferences | 6–15 days | Moderate; initialization, overlap, offset and capacity invariants dominate |
 | 2c | Full raw block decoder and exact input/output consumption | 5–12 days | Moderate; compose leaves and prove decreasing fuel plus all rejection paths |
@@ -52,6 +55,19 @@ state and final XOR `0xffffffff`, Snappy rotate-right 15 plus `0xa282ead8`
 modulo 2^32. Empty input is included. A scalar implementation is sufficient
 for the first proof; no hardware CRC extension is assumed.
 
+Unit 1b precedes block decompression and consumer integration. The scalar
+baseline measured about 142–146 MB/s on a Ryzen 9 8945HS. Integration requires
+at least half the throughput of pinned `snap` 1.1.2's CPU-independent slice-16
+CRC on the same host, buffers, call sizes and measurement procedure; its
+review baseline was approximately 6,000 MB/s, giving a target of 3,000 MB/s.
+Report CPU/compiler versions, 64 KiB calls over 10 MiB, seven repetitions,
+the fastest run and dispersion, and repeat the comparison. Keep hardware-CRC
+dispatch disabled for the reference. If the target is missed, report the
+measurement and cause to the owner before accepting the unit or integrating.
+Prove table entries from the bitwise specification or check their calculation
+in the kernel. Explicitly account for constant-table memory in the contract;
+do not assume successful input decoding or silently weaken frame preservation.
+
 ## Verification contract for every delivery
 
 For all inputs satisfying explicit memory, layout and ABI preconditions, prove
@@ -64,7 +80,11 @@ partial-output-on-error policy from success output and document both.
 Audit every `SnappyAsm` declaration, including private definitions and
 instances. Allow only `propext`, `Classical.choice`, and `Quot.sound`; reject
 new axioms and admissions. Negative controls must show the audit detects each
-class. Build all final theorem modules in CI. No threshold or exclusion is
+class. The audit independently spells out each released Program's complete
+final theorem type and rejects its deletion or weakening. Every library Lean
+source must occur in the imported environment; the source inventory permits
+only the separately built emitter, oracle and audit as non-library entrypoints.
+Build all final theorem modules in CI. No threshold or exclusion is
 weakened to admit a new unit.
 
 Emit assembly twice from the proved program, compare both with the committed

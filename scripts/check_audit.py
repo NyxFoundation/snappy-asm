@@ -5,16 +5,41 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from check_contracts import check_contracts, check_orphan
+
 ROOT = Path(__file__).resolve().parents[1]
 MUTATIONS = {
     "private-axiom": "private axiom auditHole : False",
     "private-theorem": "private theorem auditHole : False := by sorry",
     "definition": "def auditHole : False := by sorry",
     "instance": "instance auditHole : Inhabited False := ⟨by sorry⟩",
+    "native-evaluation": "theorem auditHole : (1 : Nat) = 1 := by native_decide",
 }
 
 
+def check_inventory(paths):
+    entrypoints = {"EmitMain.lean", "OracleMain.lean", "scripts/Audit.lean"}
+    for path in paths:
+        assert path in entrypoints or path.startswith(("lean/", "asm/x86-64/")), (
+            f"Unclassified Lean source: {path}; add an audited module or a CI entrypoint")
+
+
+def check_sources():
+    paths = subprocess.check_output(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.lean"],
+        cwd=ROOT, text=True).split("\0")
+    check_inventory(path for path in paths if path)
+    try:
+        check_inventory(["Unclassified.lean"])
+    except AssertionError as error:
+        assert "Unclassified Lean source" in str(error)
+    else:
+        raise AssertionError("source inventory accepted an unclassified Lean file")
+    print("Source inventory rejected an unclassified Lean file")
+
+
 def main() -> None:
+    check_sources()
     source = (ROOT / "scripts/Audit.lean").read_text()
     marker = "\nopen Lean in\nrun_cmd do\n"
     assert source.count(marker) == 1
@@ -27,8 +52,13 @@ def main() -> None:
                                     capture_output=True, text=True, check=False)
             output = result.stdout + result.stderr
             expected = "New Snappy axiom" if name == "private-axiom" else "Unexpected axiom in"
-            assert result.returncode != 0 and expected in output and "auditHole" in output, output
+            rejected = expected in output
+            if name == "native-evaluation":
+                rejected = rejected or "New Snappy axiom" in output
+            assert result.returncode != 0 and rejected and "auditHole" in output, output
             print(f"Audit rejected {name}")
+    check_contracts()
+    check_orphan()
 
 
 if __name__ == "__main__":

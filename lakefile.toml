@@ -1,6 +1,6 @@
 name = "snappy-asm"
 version = "0.1.0"
-defaultTargets = ["SnappyAsm"]
+defaultTargets = ["SnappyAsm", "SnappyAsmX64", "emit", "oracle"]
 
 [[require]]
 name = "Kraken"
@@ -11,3 +11,17 @@ rev = "58b530af382b0739e72531ff0a153f284b792873"
 name = "SnappyAsm"
 srcDir = "lean"
 globs = ["SnappyAsm.*"]
+
+[[lean_lib]]
+name = "SnappyAsmX64"
+srcDir = "asm/x86-64"
+roots = ["SnappyAsm.X64"]
+globs = ["SnappyAsm.X64.*"]
+
+[[lean_exe]]
+name = "emit"
+root = "EmitMain"
+
+[[lean_exe]]
+name = "oracle"
+root = "OracleMain"
