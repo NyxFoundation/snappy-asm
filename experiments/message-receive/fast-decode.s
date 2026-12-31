@@ -1,4 +1,4 @@
-# Unproved prototype: the proved block decoder with a fast path per tag in front.
+# Unproved prototype, printed from its Lean source: a fast path per tag in front of the proved block decoder.
 .text
 .globl prototype_fast_decode
 .type prototype_fast_decode, @function
@@ -36,7 +36,7 @@ movq %rax, %r10
 movq %rsi, %r11
 subq %r8, %r11
 movq $0, %rax
-jmp .Lfastdec_block_body
+jmp .Lfastdec_block_enter
 .Lfastdec_length_malformed:
 movq $1, %rax
 movq $0, %r10
@@ -52,15 +52,7 @@ cmpq %r10, %rax
 jb .Lfastdec_block_capacity
 movq 96(%rdi), %r8
 movq %r8, %r9
-movq %rbx, %xmm1
-movq %r12, %xmm2
-movq %r13, %xmm3
-movq %r14, %xmm4
-movq %r15, %xmm5
-movq %rbp, %xmm6
-leaq .Lfast_table(%rip), %rbp
-jmp .Lfastdec_block_loop
-.Lslow:
+.Lfastdec_block_slow:
 cmpq %rdx, %rsi
 je .Lfastdec_block_end
 movzbq (%rsi), %rax
@@ -294,27 +286,15 @@ movb %al, (%r8)
 incq %r8
 decq %r11
 jmp .Lfastdec_block_repeat_tail
-.Lfastdec_block_end:
+.Lfastdec_block_finished:
 cmpq $0, %r10
-jne .Lfastdec_block_malformed
-movq %xmm1, %rbx
-movq %xmm2, %r12
-movq %xmm3, %r13
-movq %xmm4, %r14
-movq %xmm5, %r15
-movq %xmm6, %rbp
+jne .Lfastdec_block_rejected
 movq %r8, %r10
 subq %r9, %r10
 movq 88(%rdi), %r11
 movq $0, %rax
 jmp .Lfastdec_length_return
-.Lfastdec_block_malformed:
-movq %xmm1, %rbx
-movq %xmm2, %r12
-movq %xmm3, %r13
-movq %xmm4, %r14
-movq %xmm5, %r15
-movq %xmm6, %rbp
+.Lfastdec_block_rejected:
 movq %r8, %r10
 subq %r9, %r10
 movq $0, %r11
@@ -419,367 +399,146 @@ movb %al, (%r8)
 incq %r8
 movq $0, %r11
 jmp .Lfastdec_block_loop
+.Lfastdec_block_enter:
+movq %rbx, %xmm1
+movq %r12, %xmm2
+movq %r13, %xmm3
+movq %r14, %xmm4
+movq %r15, %xmm5
+jmp .Lfastdec_block_body
+.Lfastdec_block_end:
+movq %xmm1, %rbx
+movq %xmm2, %r12
+movq %xmm3, %r13
+movq %xmm4, %r14
+movq %xmm5, %r15
+jmp .Lfastdec_block_finished
+.Lfastdec_block_malformed:
+movq %xmm1, %rbx
+movq %xmm2, %r12
+movq %xmm3, %r13
+movq %xmm4, %r14
+movq %xmm5, %r15
+jmp .Lfastdec_block_rejected
 .Lfastdec_block_loop:
 movq %rdx, %rax
 subq %rsi, %rax
 cmpq $80, %rax
-jb .Lslow
+jb .Lfastdec_block_slow
 cmpq $80, %r10
-jb .Lslow
+jb .Lfastdec_block_slow
 movzbq (%rsi), %rax
-movq (%rbp,%rax,8), %r11
+lea .Lfastdec_block_tags(%rip), %r15
+movq (%r15,%rax,8), %r11
 movl 1(%rsi), %ecx
 movq %rax, %rbx
 andq $3, %rbx
 shrq $2, %rax
-leaq 2(%rsi,%rax), %r12
-leaq 1(%rsi,%rbx), %r13
-leaq 1(%rsi), %r14
+lea 2(%rsi,%rax,1), %r12
+lea 1(%rsi,%rbx,1), %r13
+lea 1(%rsi), %r14
 movq %r11, %r15
 shrq $32, %r15
 andq %r15, %rcx
-movzwq %r11w, %r15
+movq %r11, %r15
+andq $65535, %r15
 addq %r15, %rcx
 shrq $16, %r11
-movzbq %r11b, %r11
+andq $255, %r11
 cmpq $16, %rcx
-jb .Lnear
+jb .Lfastdec_block_near
 movq %r8, %r15
 subq %r9, %r15
 cmpq %rcx, %r15
-jb .Lslow
+jb .Lfastdec_block_slow
 movq %r8, %r15
 subq %rcx, %r15
-testq %rbx, %rbx
-cmovzq %r14, %r15
-cmovzq %r12, %r13
+cmpq $0, %rbx
+cmove %r14, %r15
+cmove %r12, %r13
 movdqu (%r15), %xmm0
 movdqu %xmm0, (%r8)
 movdqu 16(%r15), %xmm0
 movdqu %xmm0, 16(%r8)
 cmpq $33, %r11
-jb .Lfast_done
+jb .Lfastdec_block_advance
 movdqu 32(%r15), %xmm0
 movdqu %xmm0, 32(%r8)
 movdqu 48(%r15), %xmm0
 movdqu %xmm0, 48(%r8)
-.Lfast_done:
+.Lfastdec_block_advance:
 movq %r13, %rsi
 addq %r11, %r8
 subq %r11, %r10
 jmp .Lfastdec_block_loop
-.Lnear:
-testq %rcx, %rcx
-je .Llong
-movq %r8, %r15
-subq %r9, %r15
-cmpq %rcx, %r15
-jb .Lslow
+.Lfastdec_block_near:
 cmpq $1, %rcx
-je .Lrep
-jmp .Lslow
-.Lrep:
+jne .Lfastdec_block_long
+cmpq %r9, %r8
+je .Lfastdec_block_slow
 movzbq -1(%r8), %rax
+movq $72340172838076673, %rcx
+imulq %rcx, %rax
 movq %rax, %xmm0
-punpcklbw %xmm0, %xmm0
-punpcklwd %xmm0, %xmm0
-pshufd $0, %xmm0, %xmm0
+punpcklqdq %xmm0, %xmm0
 movdqu %xmm0, (%r8)
 movdqu %xmm0, 16(%r8)
 movdqu %xmm0, 32(%r8)
 movdqu %xmm0, 48(%r8)
-jmp .Lfast_done
-.Llong:
-testq %rbx, %rbx
-jne .Lslow
-cmpq $60, %rax
-jne .Lslow
+jmp .Lfastdec_block_advance
+.Lfastdec_block_long:
+movzbq (%rsi), %rax
+cmpq $240, %rax
+jne .Lfastdec_block_slow
 movq %rdx, %rax
 subq %rsi, %rax
 cmpq $288, %rax
-jb .Lslow
+jb .Lfastdec_block_slow
 cmpq $288, %r10
-jb .Lslow
+jb .Lfastdec_block_slow
 movzbq 1(%rsi), %r11
 incq %r11
 addq $2, %rsi
-subq %r11, %r10
-movq %r8, %rcx
-movq %rsi, %rax
+movdqu (%rsi), %xmm0
+movdqu %xmm0, (%r8)
+movdqu 16(%rsi), %xmm0
+movdqu %xmm0, 16(%r8)
+movdqu 32(%rsi), %xmm0
+movdqu %xmm0, 32(%r8)
+movdqu 48(%rsi), %xmm0
+movdqu %xmm0, 48(%r8)
+movdqu 64(%rsi), %xmm0
+movdqu %xmm0, 64(%r8)
+movdqu 80(%rsi), %xmm0
+movdqu %xmm0, 80(%r8)
+movdqu 96(%rsi), %xmm0
+movdqu %xmm0, 96(%r8)
+movdqu 112(%rsi), %xmm0
+movdqu %xmm0, 112(%r8)
+cmpq $129, %r11
+jb .Lfastdec_block_long_done
+movdqu 128(%rsi), %xmm0
+movdqu %xmm0, 128(%r8)
+movdqu 144(%rsi), %xmm0
+movdqu %xmm0, 144(%r8)
+movdqu 160(%rsi), %xmm0
+movdqu %xmm0, 160(%r8)
+movdqu 176(%rsi), %xmm0
+movdqu %xmm0, 176(%r8)
+movdqu 192(%rsi), %xmm0
+movdqu %xmm0, 192(%r8)
+movdqu 208(%rsi), %xmm0
+movdqu %xmm0, 208(%r8)
+movdqu 224(%rsi), %xmm0
+movdqu %xmm0, 224(%r8)
+movdqu 240(%rsi), %xmm0
+movdqu %xmm0, 240(%r8)
+.Lfastdec_block_long_done:
 addq %r11, %rsi
 addq %r11, %r8
-.Llit:
-movdqu 0(%rax), %xmm0
-movdqu %xmm0, 0(%rcx)
-movdqu 16(%rax), %xmm0
-movdqu %xmm0, 16(%rcx)
-movdqu 32(%rax), %xmm0
-movdqu %xmm0, 32(%rcx)
-movdqu 48(%rax), %xmm0
-movdqu %xmm0, 48(%rcx)
-addq $64, %rax
-addq $64, %rcx
-cmpq $65, %r11
-leaq -64(%r11), %r11
-jae .Llit
+subq %r11, %r10
 jmp .Lfastdec_block_loop
-.p2align 4
-.Lfast_table:
-.quad 65552
-.quad 1095216922624
-.quad 281470681808896
-.quad 0
-.quad 131088
-.quad 1095216988160
-.quad 281470681874432
-.quad 0
-.quad 196624
-.quad 1095217053696
-.quad 281470681939968
-.quad 0
-.quad 262160
-.quad 1095217119232
-.quad 281470682005504
-.quad 0
-.quad 327696
-.quad 1095217184768
-.quad 281470682071040
-.quad 0
-.quad 393232
-.quad 1095217250304
-.quad 281470682136576
-.quad 0
-.quad 458768
-.quad 1095217315840
-.quad 281470682202112
-.quad 0
-.quad 524304
-.quad 1095217381376
-.quad 281470682267648
-.quad 0
-.quad 589840
-.quad 1095216922880
-.quad 281470682333184
-.quad 0
-.quad 655376
-.quad 1095216988416
-.quad 281470682398720
-.quad 0
-.quad 720912
-.quad 1095217053952
-.quad 281470682464256
-.quad 0
-.quad 786448
-.quad 1095217119488
-.quad 281470682529792
-.quad 0
-.quad 851984
-.quad 1095217185024
-.quad 281470682595328
-.quad 0
-.quad 917520
-.quad 1095217250560
-.quad 281470682660864
-.quad 0
-.quad 983056
-.quad 1095217316096
-.quad 281470682726400
-.quad 0
-.quad 1048592
-.quad 1095217381632
-.quad 281470682791936
-.quad 0
-.quad 1114128
-.quad 1095216923136
-.quad 281470682857472
-.quad 0
-.quad 1179664
-.quad 1095216988672
-.quad 281470682923008
-.quad 0
-.quad 1245200
-.quad 1095217054208
-.quad 281470682988544
-.quad 0
-.quad 1310736
-.quad 1095217119744
-.quad 281470683054080
-.quad 0
-.quad 1376272
-.quad 1095217185280
-.quad 281470683119616
-.quad 0
-.quad 1441808
-.quad 1095217250816
-.quad 281470683185152
-.quad 0
-.quad 1507344
-.quad 1095217316352
-.quad 281470683250688
-.quad 0
-.quad 1572880
-.quad 1095217381888
-.quad 281470683316224
-.quad 0
-.quad 1638416
-.quad 1095216923392
-.quad 281470683381760
-.quad 0
-.quad 1703952
-.quad 1095216988928
-.quad 281470683447296
-.quad 0
-.quad 1769488
-.quad 1095217054464
-.quad 281470683512832
-.quad 0
-.quad 1835024
-.quad 1095217120000
-.quad 281470683578368
-.quad 0
-.quad 1900560
-.quad 1095217185536
-.quad 281470683643904
-.quad 0
-.quad 1966096
-.quad 1095217251072
-.quad 281470683709440
-.quad 0
-.quad 2031632
-.quad 1095217316608
-.quad 281470683774976
-.quad 0
-.quad 2097168
-.quad 1095217382144
-.quad 281470683840512
-.quad 0
-.quad 2162704
-.quad 1095216923648
-.quad 281470683906048
-.quad 0
-.quad 2228240
-.quad 1095216989184
-.quad 281470683971584
-.quad 0
-.quad 2293776
-.quad 1095217054720
-.quad 281470684037120
-.quad 0
-.quad 2359312
-.quad 1095217120256
-.quad 281470684102656
-.quad 0
-.quad 2424848
-.quad 1095217185792
-.quad 281470684168192
-.quad 0
-.quad 2490384
-.quad 1095217251328
-.quad 281470684233728
-.quad 0
-.quad 2555920
-.quad 1095217316864
-.quad 281470684299264
-.quad 0
-.quad 2621456
-.quad 1095217382400
-.quad 281470684364800
-.quad 0
-.quad 2686992
-.quad 1095216923904
-.quad 281470684430336
-.quad 0
-.quad 2752528
-.quad 1095216989440
-.quad 281470684495872
-.quad 0
-.quad 2818064
-.quad 1095217054976
-.quad 281470684561408
-.quad 0
-.quad 2883600
-.quad 1095217120512
-.quad 281470684626944
-.quad 0
-.quad 2949136
-.quad 1095217186048
-.quad 281470684692480
-.quad 0
-.quad 3014672
-.quad 1095217251584
-.quad 281470684758016
-.quad 0
-.quad 3080208
-.quad 1095217317120
-.quad 281470684823552
-.quad 0
-.quad 3145744
-.quad 1095217382656
-.quad 281470684889088
-.quad 0
-.quad 3211280
-.quad 1095216924160
-.quad 281470684954624
-.quad 0
-.quad 3276816
-.quad 1095216989696
-.quad 281470685020160
-.quad 0
-.quad 3342352
-.quad 1095217055232
-.quad 281470685085696
-.quad 0
-.quad 3407888
-.quad 1095217120768
-.quad 281470685151232
-.quad 0
-.quad 3473424
-.quad 1095217186304
-.quad 281470685216768
-.quad 0
-.quad 3538960
-.quad 1095217251840
-.quad 281470685282304
-.quad 0
-.quad 3604496
-.quad 1095217317376
-.quad 281470685347840
-.quad 0
-.quad 3670032
-.quad 1095217382912
-.quad 281470685413376
-.quad 0
-.quad 3735568
-.quad 1095216924416
-.quad 281470685478912
-.quad 0
-.quad 3801104
-.quad 1095216989952
-.quad 281470685544448
-.quad 0
-.quad 3866640
-.quad 1095217055488
-.quad 281470685609984
-.quad 0
-.quad 3932176
-.quad 1095217121024
-.quad 281470685675520
-.quad 0
-.quad 0
-.quad 1095217186560
-.quad 281470685741056
-.quad 0
-.quad 0
-.quad 1095217252096
-.quad 281470685806592
-.quad 0
-.quad 0
-.quad 1095217317632
-.quad 281470685872128
-.quad 0
-.quad 0
-.quad 1095217383168
-.quad 281470685937664
-.quad 0
+.Lfastdec_block_tags:
+.byte 16, 0, 1, 0, 0, 0, 0, 0, 0, 0, 4, 0, 255, 0, 0, 0, 0, 0, 1, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 2, 0, 0, 0, 0, 0, 0, 0, 5, 0, 255, 0, 0, 0, 0, 0, 2, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 3, 0, 0, 0, 0, 0, 0, 0, 6, 0, 255, 0, 0, 0, 0, 0, 3, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 4, 0, 0, 0, 0, 0, 0, 0, 7, 0, 255, 0, 0, 0, 0, 0, 4, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 5, 0, 0, 0, 0, 0, 0, 0, 8, 0, 255, 0, 0, 0, 0, 0, 5, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 6, 0, 0, 0, 0, 0, 0, 0, 9, 0, 255, 0, 0, 0, 0, 0, 6, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 7, 0, 0, 0, 0, 0, 0, 0, 10, 0, 255, 0, 0, 0, 0, 0, 7, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 8, 0, 0, 0, 0, 0, 0, 0, 11, 0, 255, 0, 0, 0, 0, 0, 8, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 9, 0, 0, 0, 0, 0, 0, 1, 4, 0, 255, 0, 0, 0, 0, 0, 9, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 10, 0, 0, 0, 0, 0, 0, 1, 5, 0, 255, 0, 0, 0, 0, 0, 10, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 11, 0, 0, 0, 0, 0, 0, 1, 6, 0, 255, 0, 0, 0, 0, 0, 11, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 12, 0, 0, 0, 0, 0, 0, 1, 7, 0, 255, 0, 0, 0, 0, 0, 12, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 13, 0, 0, 0, 0, 0, 0, 1, 8, 0, 255, 0, 0, 0, 0, 0, 13, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 14, 0, 0, 0, 0, 0, 0, 1, 9, 0, 255, 0, 0, 0, 0, 0, 14, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 15, 0, 0, 0, 0, 0, 0, 1, 10, 0, 255, 0, 0, 0, 0, 0, 15, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 16, 0, 0, 0, 0, 0, 0, 1, 11, 0, 255, 0, 0, 0, 0, 0, 16, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 17, 0, 0, 0, 0, 0, 0, 2, 4, 0, 255, 0, 0, 0, 0, 0, 17, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 18, 0, 0, 0, 0, 0, 0, 2, 5, 0, 255, 0, 0, 0, 0, 0, 18, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 19, 0, 0, 0, 0, 0, 0, 2, 6, 0, 255, 0, 0, 0, 0, 0, 19, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 20, 0, 0, 0, 0, 0, 0, 2, 7, 0, 255, 0, 0, 0, 0, 0, 20, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 21, 0, 0, 0, 0, 0, 0, 2, 8, 0, 255, 0, 0, 0, 0, 0, 21, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 22, 0, 0, 0, 0, 0, 0, 2, 9, 0, 255, 0, 0, 0, 0, 0, 22, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 23, 0, 0, 0, 0, 0, 0, 2, 10, 0, 255, 0, 0, 0, 0, 0, 23, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 24, 0, 0, 0, 0, 0, 0, 2, 11, 0, 255, 0, 0, 0, 0, 0, 24, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 25, 0, 0, 0, 0, 0, 0, 3, 4, 0, 255, 0, 0, 0, 0, 0, 25, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 26, 0, 0, 0, 0, 0, 0, 3, 5, 0, 255, 0, 0, 0, 0, 0, 26, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 27, 0, 0, 0, 0, 0, 0, 3, 6, 0, 255, 0, 0, 0, 0, 0, 27, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 28, 0, 0, 0, 0, 0, 0, 3, 7, 0, 255, 0, 0, 0, 0, 0, 28, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 29, 0, 0, 0, 0, 0, 0, 3, 8, 0, 255, 0, 0, 0, 0, 0, 29, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 30, 0, 0, 0, 0, 0, 0, 3, 9, 0, 255, 0, 0, 0, 0, 0, 30, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 31, 0, 0, 0, 0, 0, 0, 3, 10, 0, 255, 0, 0, 0, 0, 0, 31, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 32, 0, 0, 0, 0, 0, 0, 3, 11, 0, 255, 0, 0, 0, 0, 0, 32, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 33, 0, 0, 0, 0, 0, 0, 4, 4, 0, 255, 0, 0, 0, 0, 0, 33, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 34, 0, 0, 0, 0, 0, 0, 4, 5, 0, 255, 0, 0, 0, 0, 0, 34, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 35, 0, 0, 0, 0, 0, 0, 4, 6, 0, 255, 0, 0, 0, 0, 0, 35, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 36, 0, 0, 0, 0, 0, 0, 4, 7, 0, 255, 0, 0, 0, 0, 0, 36, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 37, 0, 0, 0, 0, 0, 0, 4, 8, 0, 255, 0, 0, 0, 0, 0, 37, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 38, 0, 0, 0, 0, 0, 0, 4, 9, 0, 255, 0, 0, 0, 0, 0, 38, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 39, 0, 0, 0, 0, 0, 0, 4, 10, 0, 255, 0, 0, 0, 0, 0, 39, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 40, 0, 0, 0, 0, 0, 0, 4, 11, 0, 255, 0, 0, 0, 0, 0, 40, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 41, 0, 0, 0, 0, 0, 0, 5, 4, 0, 255, 0, 0, 0, 0, 0, 41, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 42, 0, 0, 0, 0, 0, 0, 5, 5, 0, 255, 0, 0, 0, 0, 0, 42, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 43, 0, 0, 0, 0, 0, 0, 5, 6, 0, 255, 0, 0, 0, 0, 0, 43, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 44, 0, 0, 0, 0, 0, 0, 5, 7, 0, 255, 0, 0, 0, 0, 0, 44, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 45, 0, 0, 0, 0, 0, 0, 5, 8, 0, 255, 0, 0, 0, 0, 0, 45, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 46, 0, 0, 0, 0, 0, 0, 5, 9, 0, 255, 0, 0, 0, 0, 0, 46, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 47, 0, 0, 0, 0, 0, 0, 5, 10, 0, 255, 0, 0, 0, 0, 0, 47, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 48, 0, 0, 0, 0, 0, 0, 5, 11, 0, 255, 0, 0, 0, 0, 0, 48, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 49, 0, 0, 0, 0, 0, 0, 6, 4, 0, 255, 0, 0, 0, 0, 0, 49, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 50, 0, 0, 0, 0, 0, 0, 6, 5, 0, 255, 0, 0, 0, 0, 0, 50, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 51, 0, 0, 0, 0, 0, 0, 6, 6, 0, 255, 0, 0, 0, 0, 0, 51, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 52, 0, 0, 0, 0, 0, 0, 6, 7, 0, 255, 0, 0, 0, 0, 0, 52, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 53, 0, 0, 0, 0, 0, 0, 6, 8, 0, 255, 0, 0, 0, 0, 0, 53, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 54, 0, 0, 0, 0, 0, 0, 6, 9, 0, 255, 0, 0, 0, 0, 0, 54, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 55, 0, 0, 0, 0, 0, 0, 6, 10, 0, 255, 0, 0, 0, 0, 0, 55, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 56, 0, 0, 0, 0, 0, 0, 6, 11, 0, 255, 0, 0, 0, 0, 0, 56, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 57, 0, 0, 0, 0, 0, 0, 7, 4, 0, 255, 0, 0, 0, 0, 0, 57, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 58, 0, 0, 0, 0, 0, 0, 7, 5, 0, 255, 0, 0, 0, 0, 0, 58, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 59, 0, 0, 0, 0, 0, 0, 7, 6, 0, 255, 0, 0, 0, 0, 0, 59, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 60, 0, 0, 0, 0, 0, 0, 7, 7, 0, 255, 0, 0, 0, 0, 0, 60, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 8, 0, 255, 0, 0, 0, 0, 0, 61, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 9, 0, 255, 0, 0, 0, 0, 0, 62, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 10, 0, 255, 0, 0, 0, 0, 0, 63, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 11, 0, 255, 0, 0, 0, 0, 0, 64, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 .size prototype_fast_decode, .-prototype_fast_decode
 .section .note.GNU-stack,"",@progbits
