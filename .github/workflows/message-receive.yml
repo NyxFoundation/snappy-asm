@@ -2,6 +2,10 @@ name: Manual complete receive measurements
 
 on:
   workflow_dispatch:
+    inputs:
+      cpu:
+        description: Measure only on runners whose CPU model contains this text
+        default: ''
   pull_request:
     paths:
       - .github/workflows/message-receive.yml
@@ -27,20 +31,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        sample: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
+      - name: Look for the requested CPU
+        id: cpu
+        env:
+          WANTED: ${{ inputs.cpu }}
+        run: |
+          model=$(grep -m1 'model name' /proc/cpuinfo)
+          echo "$model"
+          if grep -qF -- "$WANTED" <<< "$model"; then echo 'wanted=true' >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        if: steps.cpu.outputs.wanted == 'true'
         with:
           toolchain: 1.97.1
       - name: Measure generated data from aggregate statistics only
+        if: steps.cpu.outputs.wanted == 'true'
         env:
           CANDIDATES: vector-crc32x3,merged-fold8,merged-foldcopy,merged-slice32,shuffled-foldcopy,reference-vpclmul256
         run: |
           python3 experiments/receive-speed/crc_run.py "$RUNNER_TEMP/message-receive"
           python3 experiments/message-receive/run.py "$RUNNER_TEMP/message-receive" --each
       - name: Preserve measurements without any wire payload
-        if: always()
+        if: always() && steps.cpu.outputs.wanted == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: complete-receive-${{ matrix.sample }}
