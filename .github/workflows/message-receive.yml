@@ -84,7 +84,7 @@ jobs:
           CANDIDATES: ${{ inputs.candidates }}
           INPUT: ${{ inputs.input }}
           WAITS: ${{ inputs.waits }}
-          TRIALS: 80
+          TRIALS: 160
         run: |
           python3 experiments/message-receive/resume_tests.py
           python3 experiments/message-receive/run.py "$RUNNER_TEMP/message-receive" --each-only

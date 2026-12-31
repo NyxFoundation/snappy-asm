@@ -13,11 +13,12 @@ use receive::{Native, receive_message, receive_scratch};
 unsafe extern "C" {
     fn prototype_receive_step(step: *mut receive::Step) -> u64;
     fn fold_only_receive_step(step: *mut receive::Step) -> u64;
+    fn pieces_4096_receive_step(step: *mut receive::Step) -> u64;
 }
 
 fn steps() -> Vec<Native> {
     #[cfg(linked_step)]
-    return vec![model::step, prototype_receive_step, fold_only_receive_step];
+    return vec![model::step, prototype_receive_step, fold_only_receive_step, pieces_4096_receive_step];
     #[cfg(not(linked_step))]
     vec![model::step]
 }

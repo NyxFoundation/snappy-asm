@@ -44,15 +44,15 @@ CLMUL static inline uint64_t quadword(uint64_t y) {
     return reduce(_mm_slli_si128(_mm_cvtsi64_si128((long long)y), 8));
 }
 
-CLMUL static inline uint32_t run(uint8_t *restrict out, const uint8_t *p, size_t size, int copy) {
+/* Continues the register `crc` over the bytes; `mask` is separate. */
+CLMUL static inline uint32_t run(uint8_t *restrict out, const uint8_t *p, size_t size, int copy, uint64_t crc) {
     const size_t total = size;
-    uint64_t crc = UINT32_MAX;
     if (size >= 16) {
         __m128i x[8];
         const __m128i one = pair(FOLD_16);
         x[0] = LOAD(p);
         if (copy) STORE(out, x[0]);
-        x[0] = _mm_xor_si128(x[0], _mm_cvtsi32_si128(-1));
+        x[0] = _mm_xor_si128(x[0], _mm_cvtsi32_si128((int)(uint32_t)crc));
         if (size >= 128) {
             const __m128i wide = pair(FOLD_8);
 #pragma GCC unroll 8
@@ -95,9 +95,14 @@ CLMUL static inline uint32_t run(uint8_t *restrict out, const uint8_t *p, size_t
         else for (size_t i = 0; i != size; ++i) last |= (uint64_t)p[i] << (8 * i);
         crc = quadword((crc ^ last) << drop) ^ (crc >> (8 * size));
     }
-    const uint32_t value = ~(uint32_t)crc;
-    return ((value >> 15) | (value << 17)) + UINT32_C(0xa282ead8);
+    return (uint32_t)crc;
 }
 
-CLMUL uint32_t prototype_fold_only(uint8_t *out, const uint8_t *p, size_t size) { (void)out; return run(0, p, size, 0); }
-CLMUL uint32_t prototype_fold_only_copy(uint8_t *restrict out, const uint8_t *p, size_t size) { return run(out, p, size, 1); }
+static inline uint32_t mask(uint32_t crc) {
+    crc = ~crc;
+    return ((crc >> 15) | (crc << 17)) + UINT32_C(0xa282ead8);
+}
+
+CLMUL uint32_t prototype_fold_only(uint8_t *out, const uint8_t *p, size_t size) { (void)out; return mask(run(0, p, size, 0, UINT32_MAX)); }
+CLMUL uint32_t prototype_fold_only_copy(uint8_t *restrict out, const uint8_t *p, size_t size) { return mask(run(out, p, size, 1, UINT32_MAX)); }
+CLMUL uint32_t prototype_fold_only_piece(uint8_t *restrict out, const uint8_t *p, size_t size, uint32_t crc) { return run(out, p, size, 1, crc); }

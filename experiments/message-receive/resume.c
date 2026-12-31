@@ -9,7 +9,7 @@
 #include <stdint.h>
 
 enum { DONE, NEED_INPUT, NEED_OUTPUT, REJECTED };
-enum { LENGTH, HEADER, BODY };
+enum { LENGTH, HEADER, BODY, DATA };
 enum { MAX_BODY = 76490, MAX_BLOCK = 65536 };
 
 typedef struct {
@@ -108,10 +108,56 @@ static uint64_t header(Step *s) {
     if (kind <= 1 ? size < 4 : kind < 128 || (kind == 255 && size != 6)) return REJECTED;
     s->total += 4 + size;
     s->kind = kind;
+#ifdef PIECE
+    /* An uncompressed frame shows its size here. Its checksum comes first, then its bytes in
+     * pieces that go straight to the output. `kind` keeps the size in its upper half. */
+    if (kind == 1) {
+        if (size - 4 > MAX_BLOCK || size - 4 > s->declared - s->produced) return REJECTED;
+        s->kind = 1 | (size - 4) << 32;
+        return want(s, BODY, 4);
+    }
+#endif
     return size ? want(s, BODY, size) : next(s);
 }
 
+#ifdef PIECE
+extern uint32_t prototype_fold_only_piece(uint8_t *restrict, const uint8_t *, size_t, uint32_t);
+
+/* While an uncompressed frame arrives, `index` holds the register and the expected checksum,
+ * and `kind` the bytes done and the size. The bytes stay beyond `produced` until the end. */
+static uint64_t piece(Step *s, uint64_t done, uint64_t count) {
+    if (done == count) {
+        const uint32_t crc = ~(uint32_t)s->index;
+        if (((crc >> 15) | (crc << 17)) + UINT32_C(0xa282ead8) != (uint32_t)(s->index >> 32)) return REJECTED;
+        s->produced += count;
+        return next(s);
+    }
+    s->kind = done | count << 32;
+    return want(s, DATA, count - done < PIECE ? count - done : PIECE);
+}
+
+static uint64_t data(Step *s) {
+    const uint64_t done = (uint32_t)s->kind, count = s->kind >> 32;
+    const uint32_t crc = prototype_fold_only_piece(s->output + s->produced + done, s->input, s->input_size, (uint32_t)s->index);
+    s->index = (s->index >> 32 << 32) | crc;
+    return piece(s, done + s->input_size, count);
+}
+
+static uint64_t start(Step *s) {
+    const uint64_t count = s->kind >> 32;
+    if (count > s->capacity - s->produced) {
+        s->need = s->produced + count;
+        return NEED_OUTPUT;
+    }
+    s->index = (uint64_t)le32(s->input) << 32 | UINT32_MAX;
+    return piece(s, 0, count);
+}
+#endif
+
 static uint64_t body(Step *s) {
+#ifdef PIECE
+    if ((uint32_t)s->kind == 1) return start(s);
+#endif
     const uint8_t *input = s->input;
     if (s->kind == 255 && (le32(input) != UINT32_C(0x50614e73) || input[4] != 'p' || input[5] != 'Y'))
         return REJECTED;
@@ -144,5 +190,8 @@ static uint64_t body(Step *s) {
 uint64_t STEP(Step *s) {
     if (s->phase == LENGTH) return length(s);
     if (s->phase == HEADER) return header(s);
+#ifdef PIECE
+    if (s->phase == DATA) return data(s);
+#endif
     return body(s);
 }
