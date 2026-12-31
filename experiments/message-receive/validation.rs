@@ -10,8 +10,8 @@ fn wire(data: &[u8]) -> Vec<u8> {
 
 fn rejected(bytes: &[u8], fragment: usize) {
     let reference = super::reference(bytes, Protocol::BlocksByRange, fragment);
-    for hardware in [false, true] {
-        let native = super::adapter::receive(bytes, Protocol::BlocksByRange, fragment, hardware);
+    for candidate in super::CANDIDATES {
+        let native = candidate.receive(bytes, Protocol::BlocksByRange, fragment);
         if let Ok((value, consumed)) = &native {
             if *consumed < bytes.len() {
                 assert_eq!(super::reference(&bytes[..*consumed], Protocol::BlocksByRange, fragment).unwrap(), *value);
@@ -39,8 +39,8 @@ pub fn run() {
             }).collect();
             let bytes = wire(&data);
             for fragment in [1, 4096, usize::MAX] {
-                for hardware in [false, true] {
-                    super::validate(&bytes, Protocol::BlocksByRange, fragment, hardware);
+                for candidate in super::CANDIDATES {
+                    super::validate(&bytes, Protocol::BlocksByRange, fragment, candidate);
                 }
                 for cut in (0..bytes.len().min(32)).chain(bytes.len().saturating_sub(8)..bytes.len()) {
                     rejected(&bytes[..cut], fragment);

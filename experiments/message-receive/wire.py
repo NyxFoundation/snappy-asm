@@ -4,6 +4,8 @@ from collections import Counter
 import struct
 
 CAP = 10 * 1024 * 1024
+# Protocols answered by one chunk without context bytes, and their payload caps.
+SINGLE = {'status': 92, 'ping': 8, 'metadata': 24}
 
 
 def varint(data, start=0, width=10):
@@ -69,10 +71,10 @@ def block(data, materialize=False):
 
 
 def message(data, kind, start=0, materialize=False):
-    context = 0 if kind == 'status' else 4
+    context = 0 if kind in SINGLE else 4
     assert start + 1 + context <= len(data) and data[start] == 0
     declared, pos = varint(data, start + 1 + context)
-    assert declared <= (92 if kind == 'status' else CAP)
+    assert declared <= SINGLE.get(kind, CAP)
     framed_start = pos
     produced, first, frames, output = 0, True, [], bytearray()
     while first or produced < declared:

@@ -37,6 +37,7 @@ def main():
     parser.add_argument('--binary', type=Path)
     parser.add_argument('--profile', type=Path, default=HERE / 'profiles.json')
     parser.add_argument('--runs', type=int, default=2)
+    parser.add_argument('--each', action='store_true', help='also measure every message on its own')
     args = parser.parse_args()
     directory = args.directory.resolve()
     directory.mkdir(parents=True, exist_ok=True)
@@ -52,7 +53,11 @@ def main():
     metadata(directory, binary)
     for iteration in range(args.runs):
         command([str(binary), 'measure', str(manifest)], directory / f'receive-{iteration}.jsonl')
+        if args.each:
+            command([str(binary), 'measure-each', str(manifest)], directory / f'each-{iteration}.jsonl')
     analyze.summarize(directory)
+    if args.each:
+        analyze.each(directory)
 
 
 if __name__ == '__main__':

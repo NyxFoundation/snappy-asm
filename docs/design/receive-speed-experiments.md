@@ -9,6 +9,12 @@ tags:
 
 # Receive speed feasibility experiments
 
+This records the earlier raw-component investigation. The owner subsequently
+selected actual Verity req/resp messages for acceptance; text files are now
+reference measurements. The earlier all-raw-class 0.98 interval target below
+is retained as historical evidence, not the current integration condition.
+See [the complete receive experiment](real-message-receive-measurement.md).
+
 The owner replaced the incremental-integer integration strategy with one
 complete-message receive operation. Verity stays on Rust `snap` until the entire
 receive path has no regression. Producer integer proofs remain useful, but

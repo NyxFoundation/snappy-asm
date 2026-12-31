@@ -43,7 +43,7 @@ def serialize(groups):
 
 def capture(directory, output):
     output.mkdir(parents=True, exist_ok=True)
-    protocols = {'Status': 'status', 'BlocksByRange': 'block', 'EnvelopesByRange': 'envelope', 'ColumnsByRange': 'column'}
+    protocols = {'Status': 'status', 'Ping': 'ping', 'MetaDataV4': 'metadata', 'BlocksByRange': 'block', 'EnvelopesByRange': 'envelope', 'ColumnsByRange': 'column'}
     cases, counts = [], Counter()
     for path in sorted(directory.glob('*.wire')):
         protocol = path.name.split('-')[0]

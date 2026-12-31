@@ -1,6 +1,7 @@
 /* MIT, Copyright (c) 2026 Nyx Foundation.
  * Unproved receive experiment. One Rust-to-native entry, with Rust callbacks for
  * ready input and allocation. Not a resumable asynchronous implementation. */
+#include <emmintrin.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -49,8 +50,17 @@ static int block_length(const uint8_t *p, size_t n, size_t *out) {
     return 0;
 }
 
+/* Not `rep movsb`: on Zen 4 it takes about 20 us instead of 1 us for 64 KiB when the
+ * destination is a few bytes past the source modulo 4096, which a Vec body behind its
+ * four CRC bytes often is. */
 static void copy(uint8_t *out, const uint8_t *input, size_t size) {
-    __asm__ volatile("rep movsb" : "+D"(out), "+S"(input), "+c"(size) : : "memory");
+    size_t i = 0;
+    for (; size - i >= 64; i += 64)
+        for (size_t lane = 0; lane != 64; lane += 16)
+            _mm_storeu_si128((__m128i *)(out + i + lane), _mm_loadu_si128((const __m128i *)(input + i + lane)));
+    for (; size - i >= 16; i += 16)
+        _mm_storeu_si128((__m128i *)(out + i), _mm_loadu_si128((const __m128i *)(input + i)));
+    for (; i != size; ++i) out[i] = input[i];
 }
 
 static int data(Message *m, unsigned kind, const uint8_t *body, size_t size, size_t declared) {

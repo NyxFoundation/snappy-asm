@@ -51,7 +51,7 @@ def raw(rng, size, histogram):
 
 def message(rng, group):
     size, = pick(rng, group['sizes'])
-    result = bytearray([0] if group['kind'] == 'status' else [0, 0, 0, 0, 0])
+    result = bytearray([0] if group['kind'] in wire.SINGLE else [0, 0, 0, 0, 0])
     result.extend(wire.encode_varint(size))
     result.extend(b'\xff\x06\0\0sNaPpY')
     remaining = size
@@ -83,7 +83,9 @@ def main():
     cases = []
     rng = random.Random(0x52454345495645)
     for index, group in enumerate(data['groups']):
-        for sample in range(args.messages):
+        # A pool of 64 of the largest fixtures would take a runner's whole time limit.
+        mean = sum(size * count for size, count in group['sizes']) / sum(count for _, count in group['sizes'])
+        for sample in range(min(args.messages, max(8, int(64 * 1024 * 1024 / mean)))):
             name = f'synthetic-{index}-{sample}'
             (args.directory / (name + '.wire')).write_bytes(message(rng, group))
             cases.append({'name': name, 'kind': group['kind'], 'wire': name + '.wire',

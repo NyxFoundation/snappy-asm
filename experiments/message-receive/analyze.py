@@ -4,6 +4,7 @@ import argparse
 import importlib.util
 import json
 import math
+import multiprocessing
 from pathlib import Path
 import random
 import statistics
@@ -39,6 +40,36 @@ def summarize(directory):
         print(row['file'], row['name'], row['candidate'], row['fragment'],
               'ratio', round(row['ratio'], 3), 'ci95', [round(x, 3) for x in row['ci95']],
               'ns', round(row['median_native_ns'], 1), round(row['median_rust_ns'], 1))
+
+
+def message(line):
+    row = json.loads(line)
+    logs = [math.log(rust / native) for native, rust in zip(row['native_ns'], row['rust_ns'], strict=True)]
+    groups = [statistics.mean(logs[i:i + 8]) for i in range(0, len(logs), 8)]
+    rng, count = random.Random(0x52454356), len(groups)
+    draws = sorted(sum(rng.choices(groups, k=count)) / count for _ in range(4000))
+    return {'name': row['name'], 'kind': row['kind'], 'source': row['source'], 'candidate': row['candidate'],
+            'fragment': row['fragment'], 'size': row['sizes'][0], 'wire_size': row['wire_sizes'][0],
+            'median_native_ns': statistics.median(row['native_ns']), 'median_rust_ns': statistics.median(row['rust_ns']),
+            'ratio': math.exp(statistics.mean(logs)), 'ci95': [math.exp(draws[99]), math.exp(draws[3899])]}
+
+
+def each(directory):
+    """One interval per message and run, so a mean over a group cannot hide a slow message."""
+    result = []
+    for path in sorted(directory.glob('each-*.jsonl')):
+        with multiprocessing.Pool() as pool:
+            rows = pool.map(message, path.read_text().splitlines(), chunksize=16)
+        result.extend({**row, 'file': path.name} for row in rows)
+    (directory / 'each.json').write_text(json.dumps(result, indent=1) + '\n')
+    groups = {}
+    for row in result:
+        groups.setdefault((row['source'], row['kind'], row['candidate']), []).append(row)
+    for key, rows in sorted(groups.items()):
+        print(*key, 'messages', len({row['name'] for row in rows}),
+              'lowest ratio', round(min(row['ratio'] for row in rows), 3),
+              'lowest bound', round(min(row['ci95'][0] for row in rows), 3),
+              'bounds below one', sum(row['ci95'][0] < 1 for row in rows), 'of', len(rows))
 
 
 if __name__ == '__main__':

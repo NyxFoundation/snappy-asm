@@ -10,11 +10,13 @@ use serde::{Deserialize, Serialize};
 use verity_p2p::beacon::{codec::Codec, Protocol, Response};
 
 #[derive(Deserialize)]
-struct Case { kind: String, wire: String, source: String }
+struct Case { name: String, kind: String, wire: String, source: String }
 
 fn protocol(kind: &str) -> Protocol {
     match kind {
         "status" => Protocol::Status,
+        "ping" => Protocol::Ping,
+        "metadata" => Protocol::MetaDataV4,
         "block" => Protocol::BlocksByRange,
         "envelope" => Protocol::EnvelopesByRange,
         "column" => Protocol::ColumnsByRange,
@@ -27,22 +29,48 @@ fn reference(bytes: &[u8], kind: Protocol, fragment: usize) -> std::io::Result<R
     block_on(Codec.read_response(&kind, &mut reader))
 }
 
-fn payload(value: &Response) -> Vec<u8> {
+fn payload_size(value: &Response) -> usize {
     match value {
-        Response::Status(status) => status.to_ssz(),
-        Response::Chunks(chunks) if chunks.len() == 1 => chunks[0].payload.clone(),
+        Response::Status(status) => status.to_ssz().len(),
+        Response::Pong(_) => 8,
+        Response::MetaData(_) => 24,
+        Response::Chunks(chunks) if chunks.len() == 1 => chunks[0].payload.len(),
         _ => panic!("one successful message required"),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Candidate { Table, Hardware, OnePass }
+
+const CANDIDATES: [Candidate; 3] = [Candidate::Table, Candidate::Hardware, Candidate::OnePass];
+
+impl Candidate {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Table => "vector-slice32",
+            Self::Hardware => "vector-crc32x3",
+            Self::OnePass => "rust-one-pass",
+        }
+    }
+
+    fn receive(self, bytes: &[u8], kind: Protocol, fragment: usize) -> std::io::Result<(Response, usize)> {
+        match self {
+            Self::Table => adapter::receive(bytes, kind, fragment, false),
+            Self::Hardware => adapter::receive(bytes, kind, fragment, true),
+            Self::OnePass => adapter::one_pass(bytes, kind, fragment),
+        }
     }
 }
 
 struct Loaded { bytes: Vec<u8>, size: usize }
 
-fn sample(inputs: &[Loaded], kind: Protocol, fragment: usize, native: Option<bool>, calls: usize, offset: usize) -> f64 {
+fn sample(inputs: &[Loaded], kind: Protocol, fragment: usize, native: Option<Candidate>, calls: usize, offset: usize) -> f64 {
     let start = Instant::now();
     for call in 0..calls {
         let bytes = &inputs[(call + offset) % inputs.len()].bytes;
-        if let Some(hardware) = native {
-            black_box(adapter::receive(black_box(bytes), kind, fragment, hardware).unwrap());
+        if let Some(candidate) = native {
+            let result = black_box(candidate.receive(black_box(bytes), kind, fragment).unwrap());
+            adapter::end_probe(bytes, result.1, kind);
         } else { black_box(reference(black_box(bytes), kind, fragment).unwrap()); }
     }
     start.elapsed().as_secs_f64() * 1e9 / calls as f64
@@ -55,35 +83,62 @@ struct Row<'a> {
     native_ns: Vec<f64>, rust_ns: Vec<f64>,
 }
 
-fn measure(name: &str, case: &Case, inputs: &[Loaded], fragment: usize, hardware: bool, trials: usize) {
+fn measure(name: &str, case: &Case, inputs: &[Loaded], fragment: usize, candidate: Candidate, trials: usize) {
     let kind = protocol(&case.kind);
     let mean_size = inputs.iter().map(|x| x.size).sum::<usize>() / inputs.len();
     let calls = inputs.len().max((512 * 1024 / mean_size.max(1)).clamp(4, 128));
     let mut row = Row { name, kind: &case.kind, source: &case.source,
-        candidate: if hardware { "vector-crc32x3" } else { "vector-slice32" },
+        candidate: candidate.name(),
         sizes: inputs.iter().map(|x| x.size).collect(), wire_sizes: inputs.iter().map(|x| x.bytes.len()).collect(),
         messages: inputs.len(), fragment, calls, native_ns: Vec::new(), rust_ns: Vec::new() };
     for trial in 0..trials + 12 {
         let (ours, rust) = if trial % 2 == 0 {
-            (sample(inputs, kind, fragment, Some(hardware), calls, trial), sample(inputs, kind, fragment, None, calls, trial))
+            (sample(inputs, kind, fragment, Some(candidate), calls, trial), sample(inputs, kind, fragment, None, calls, trial))
         } else {
             let rust = sample(inputs, kind, fragment, None, calls, trial);
-            (sample(inputs, kind, fragment, Some(hardware), calls, trial), rust)
+            (sample(inputs, kind, fragment, Some(candidate), calls, trial), rust)
         };
         if trial >= 12 { row.native_ns.push(ours); row.rust_ns.push(rust); }
     }
     println!("{}", serde_json::to_string(&row).unwrap());
 }
 
-fn validate(bytes: &[u8], kind: Protocol, fragment: usize, hardware: bool) -> usize {
+fn validate(bytes: &[u8], kind: Protocol, fragment: usize, candidate: Candidate) -> usize {
     let expected = reference(bytes, kind, fragment).unwrap();
-    let (actual, consumed) = adapter::receive(bytes, kind, fragment, hardware).unwrap();
+    let (actual, consumed) = candidate.receive(bytes, kind, fragment).unwrap();
     assert_eq!(expected, actual);
     assert_eq!(consumed, bytes.len());
     let mut following = bytes.to_vec();
     following.extend_from_slice(b"NEXT");
-    assert_eq!(adapter::receive(&following, kind, fragment, hardware).unwrap(), (actual, consumed));
-    payload(&expected).len()
+    assert_eq!(candidate.receive(&following, kind, fragment).unwrap(), (actual, consumed));
+    payload_size(&expected)
+}
+
+/// One row per message. Every trial visits all messages in turn, so a message is
+/// received after different ones, and no mean over a group can hide a slow message.
+fn measure_each(cases: &[Case], inputs: &[Loaded], fragment: usize, candidate: Candidate, trials: usize) {
+    let mut rows: Vec<Row> = cases.iter().zip(inputs).map(|(case, input)| Row {
+        name: &case.name, kind: &case.kind, source: &case.source,
+        candidate: candidate.name(),
+        sizes: vec![input.size], wire_sizes: vec![input.bytes.len()], messages: 1, fragment,
+        calls: (32 * 1024 / input.size.max(1)).clamp(1, 16), native_ns: Vec::new(), rust_ns: Vec::new() }).collect();
+    for trial in 0..trials + 12 {
+        for step in 0..cases.len() {
+            let index = (step + trial) % cases.len();
+            let (row, input) = (&mut rows[index], std::slice::from_ref(&inputs[index]));
+            let kind = protocol(&cases[index].kind);
+            let time = |native| sample(input, kind, fragment, native, row.calls, 0);
+            let (ours, rust) = if (trial + step) % 2 == 0 {
+                let ours = time(Some(candidate));
+                (ours, time(None))
+            } else {
+                let rust = time(None);
+                (time(Some(candidate)), rust)
+            };
+            if trial >= 12 { row.native_ns.push(ours); row.rust_ns.push(rust); }
+        }
+    }
+    for row in rows { println!("{}", serde_json::to_string(&row).unwrap()); }
 }
 
 fn prepare(manifest: &Path, target: &Path) {
@@ -113,15 +168,26 @@ fn main() {
     let args: Vec<_> = std::env::args().collect();
     if args[1] == "validate" { return validation::run(); }
     if args[1] == "prepare-spec" { return prepare(Path::new(&args[2]), Path::new(&args[3])); }
-    assert_eq!(args[1], "measure");
+    assert!(args[1] == "measure" || args[1] == "measure-each");
     let path = Path::new(&args[2]);
     let cases: Vec<Case> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let trials = std::env::var("TRIALS").map_or(160, |x| x.parse().unwrap());
     assert!(std::is_x86_feature_detected!("sse4.2"), "hardware probe requires SSE4.2");
+    if args[1] == "measure-each" {
+        let inputs: Vec<_> = cases.iter().map(|case| {
+            let bytes = std::fs::read(path.parent().unwrap().join(&case.wire)).unwrap();
+            let size = validate(&bytes, protocol(&case.kind), usize::MAX, Candidate::Hardware);
+            Loaded { bytes, size }
+        }).collect();
+        for fragment in [usize::MAX, 4096] {
+            for candidate in CANDIDATES { measure_each(&cases, &inputs, fragment, candidate, trials); }
+        }
+        return;
+    }
     let mut groups: BTreeMap<String, (usize, Vec<Loaded>)> = BTreeMap::new();
     for (index, case) in cases.iter().enumerate() {
         let bytes = std::fs::read(path.parent().unwrap().join(&case.wire)).unwrap();
-        let size = validate(&bytes, protocol(&case.kind), usize::MAX, true);
+        let size = validate(&bytes, protocol(&case.kind), usize::MAX, Candidate::Hardware);
         let bucket = size.max(1).next_power_of_two();
         let group = format!("{}-{}-{}", case.source, case.kind, bucket);
         groups.entry(group).or_insert_with(|| (index, Vec::new())).1.push(Loaded { bytes, size });
@@ -129,9 +195,9 @@ fn main() {
     for (name, (index, inputs)) in groups {
         let case = &cases[index];
         for fragment in [usize::MAX, 4096] {
-            for hardware in [false, true] {
-                for input in &inputs { validate(&input.bytes, protocol(&case.kind), fragment, hardware); }
-                measure(&name, case, &inputs, fragment, hardware, trials);
+            for candidate in CANDIDATES {
+                for input in &inputs { validate(&input.bytes, protocol(&case.kind), fragment, candidate); }
+                measure(&name, case, &inputs, fragment, candidate, trials);
             }
         }
     }

@@ -2,7 +2,7 @@
 use std::{ffi::c_void, io, pin::Pin, task::{Context, Poll}};
 use futures::{AsyncRead, io::Cursor};
 use libssz::SszDecode;
-use verity_p2p::beacon::{Chunk, Protocol, Response, Status};
+use verity_p2p::beacon::{Chunk, MetaData, Protocol, Response, Status};
 
 pub struct Reader<'a> {
     pub cursor: Cursor<&'a [u8]>,
@@ -78,22 +78,111 @@ unsafe extern "C" fn extend(opaque: *mut c_void, count: usize, declared: usize) 
     unsafe { state.output.as_mut_ptr().add(start) }
 }
 
+/// The payload cap and the number of context bytes of one response chunk.
+fn shape(protocol: Protocol) -> (usize, usize) {
+    match protocol {
+        Protocol::Status => (92, 0),
+        Protocol::Ping => (8, 0),
+        Protocol::MetaDataV4 => (24, 0),
+        _ => (10 * 1024 * 1024, 4),
+    }
+}
+
+/// Builds what the public codec returns for this protocol.
+fn response(protocol: Protocol, digest: [u8; 4], mut payload: Vec<u8>) -> io::Result<Response> {
+    Ok(match protocol {
+        Protocol::Status => Response::Status(Status::from_ssz_bytes(&payload).map_err(io::Error::other)?),
+        Protocol::Ping => Response::Pong(u64::from_ssz_bytes(&payload).map_err(io::Error::other)?),
+        Protocol::MetaDataV4 => {
+            if payload.len() != 24 { return Err(io::Error::other("metadata of the wrong length")); }
+            payload.insert(16, 0);
+            Response::MetaData(MetaData::from_ssz_bytes(&payload).map_err(io::Error::other)?)
+        }
+        _ => Response::Chunks(vec![Chunk { fork_digest: digest, payload }]),
+    })
+}
+
+/// The codec reads once more after a chunk, to find the end of the stream.
+pub fn end_probe(bytes: &[u8], consumed: usize, protocol: Protocol) {
+    if shape(protocol).1 == 0 { return; }
+    let mut reader = Reader { cursor: Cursor::new(&bytes[consumed..]), fragment: 1 };
+    let waker = futures::task::noop_waker();
+    let result = Pin::new(&mut reader).poll_read(&mut Context::from_waker(&waker), &mut [0]);
+    assert!(matches!(std::hint::black_box(result), Poll::Ready(Ok(0))));
+}
+
+#[target_feature(enable = "sse4.2")]
+fn serial_crc(data: &[u8]) -> u32 {
+    use core::arch::x86_64::{_mm_crc32_u8, _mm_crc32_u64};
+    let (words, tail) = data.as_chunks::<8>();
+    let state = words.iter().fold(0xffff_ffff, |crc, word| _mm_crc32_u64(crc, u64::from_le_bytes(*word)));
+    let state = !tail.iter().fold(state as u32, |crc, byte| _mm_crc32_u8(crc, *byte));
+    state.rotate_right(15).wrapping_add(0xa282_ead8)
+}
+
+/// Reference point without native code: the prototype's single pass, over `snap`'s block
+/// decoder and the one-chain CRC `snap` uses. It separates the gain of not buffering the
+/// frames twice from the gain of the native entry.
+pub fn one_pass(bytes: &[u8], protocol: Protocol, fragment: usize) -> io::Result<(Response, usize)> {
+    let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+    let mut state = State { reader: Reader { cursor: Cursor::new(bytes), fragment },
+        body: Vec::new(), output: Vec::new(), high_body: 0, high_output: 0 };
+    let opaque = (&raw mut state).cast::<c_void>();
+    let take = |count: usize| -> io::Result<&[u8]> {
+        let data = unsafe { read(opaque, count) };
+        if data.is_null() { Err(invalid()) } else { Ok(unsafe { std::slice::from_raw_parts(data, count) }) }
+    };
+    let (cap, context) = shape(protocol);
+    let prefix = take(1 + context)?;
+    if prefix[0] != 0 { return Err(invalid()); }
+    let digest = if context == 4 { [prefix[1], prefix[2], prefix[3], prefix[4]] } else { [0; 4] };
+    let mut declared = 0u64;
+    for index in 0..10 {
+        let byte = take(1)?[0];
+        if index == 9 && byte > 1 { return Err(invalid()); }
+        declared |= u64::from(byte & 127) << (7 * index);
+        if byte < 128 { break; }
+        if index == 9 { return Err(invalid()); }
+    }
+    if declared > cap as u64 { return Err(invalid()); }
+    let declared = declared as usize;
+    let (mut produced, mut total, mut first) = (0, 0, true);
+    while first || produced < declared {
+        let header = take(4)?;
+        let (kind, size) = (header[0], usize::from(header[1]) | usize::from(header[2]) << 8 | usize::from(header[3]) << 16);
+        total += 4 + size;
+        if (first && kind != 255) || size > 76_490 || total > declared + declared / 6 + 1024 { return Err(invalid()); }
+        if (2..128).contains(&kind) { return Err(invalid()); }
+        let body = take(size)?;
+        first = false;
+        if kind == 255 && body != b"sNaPpY" { return Err(invalid()); }
+        if kind > 1 { continue; }
+        let (expected, input) = body.split_first_chunk::<4>().ok_or_else(invalid)?;
+        let count = if kind == 0 { snap::raw::decompress_len(input).map_err(|_| invalid())? } else { input.len() };
+        if count > 65_536 || count > declared - produced { return Err(invalid()); }
+        let target = unsafe { extend(opaque, count, declared) };
+        if target.is_null() { return Err(invalid()); }
+        let target = unsafe { std::slice::from_raw_parts_mut(target, count) };
+        if kind == 0 {
+            snap::raw::Decoder::new().decompress(input, target).map_err(|_| invalid())?;
+        } else { target.copy_from_slice(input); }
+        if unsafe { serial_crc(target) } != u32::from_le_bytes(*expected) { return Err(invalid()); }
+        produced += count;
+    }
+    let consumed = state.reader.cursor.position() as usize;
+    Ok((response(protocol, digest, state.output)?, consumed))
+}
+
 pub fn receive(bytes: &[u8], protocol: Protocol, fragment: usize, hardware: bool) -> io::Result<(Response, usize)> {
     let mut state = State { reader: Reader { cursor: Cursor::new(bytes), fragment },
         body: Vec::new(), output: Vec::new(), high_body: 0, high_output: 0 };
-    let is_status = protocol == Protocol::Status;
+    let (cap, context) = shape(protocol);
     let mut message = Message { opaque: (&mut state as *mut State<'_>).cast(), read, extend,
-        cap: if is_status { 92 } else { 10 * 1024 * 1024 }, produced: 0, digest: 0,
-        context_bytes: if is_status { 0 } else { 4 }, hardware: hardware.into(), decoder: [0; 32] };
+        cap, produced: 0, digest: 0, context_bytes: context as u32, hardware: hardware.into(), decoder: [0; 32] };
     if unsafe { prototype_message_receive(&mut message) } != 0 {
         return Err(io::Error::from(io::ErrorKind::InvalidData));
     }
     std::hint::black_box(&message.decoder);
     let consumed = state.reader.cursor.position() as usize;
-    let response = if is_status {
-        Response::Status(Status::from_ssz_bytes(&state.output).map_err(io::Error::other)?)
-    } else {
-        Response::Chunks(vec![Chunk { fork_digest: message.digest.to_le_bytes(), payload: state.output }])
-    };
-    Ok((response, consumed))
+    Ok((response(protocol, message.digest.to_le_bytes(), state.output)?, consumed))
 }
