@@ -6,6 +6,26 @@
 use std::io;
 use futures::{AsyncRead, AsyncReadExt};
 
+/// With `TRACE` set: cycles spent filling the input, growing the output and in the native
+/// step, for frame bodies only, and the last addresses of the input and the output.
+pub mod trace {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+    pub static ON: AtomicBool = AtomicBool::new(false);
+    pub static CELLS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+
+    pub fn now() -> u64 {
+        // SAFETY: RDTSC is part of baseline x86-64.
+        if ON.load(Relaxed) { unsafe { std::arch::x86_64::_rdtsc() } } else { 0 }
+    }
+
+    pub fn body(times: [u64; 4], input: *const u8, output: *const u8) {
+        if !ON.load(Relaxed) { return; }
+        for i in 0..3 { CELLS[i].fetch_add(times[i + 1] - times[i], Relaxed); }
+        CELLS[3].store(input as u64, Relaxed);
+        CELLS[4].store(output as u64, Relaxed);
+    }
+}
+
 /// The most input buffered at once before more has arrived.
 const INPUT_STEP: usize = 8192;
 /// The largest frame body: a masked CRC and Snappy's worst case for 65,536 bytes.
@@ -89,12 +109,13 @@ impl Carried {
 
 /// Awaits `count` bytes at the front of `buffer`. It grows only when it is full, to twice
 /// what has arrived or one `INPUT_STEP`, and clears new bytes once; later frames overwrite
-/// them.
-async fn fill<T: AsyncRead + Unpin>(io: &mut T, buffer: &mut Vec<u8>, count: usize) -> io::Result<()> {
+/// them. When at most `slack` bytes would be left for another growth, it grows to `count`.
+async fn fill<T: AsyncRead + Unpin>(io: &mut T, buffer: &mut Vec<u8>, count: usize, slack: usize) -> io::Result<()> {
     let mut done = 0;
     while done < count {
         if done == buffer.len() {
             let length = done.saturating_mul(2).max(INPUT_STEP).min(count);
+            let length = if count - length <= slack { count } else { length };
             buffer.try_reserve_exact(length - done).map_err(io::Error::other)?;
             buffer.resize(length, 0);
         }
@@ -110,13 +131,21 @@ async fn fill<T: AsyncRead + Unpin>(io: &mut T, buffer: &mut Vec<u8>, count: usi
 
 /// Receives one message of at most `cap` bytes and leaves the stream right after it.
 pub async fn receive_message<T: AsyncRead + Unpin>(io: &mut T, cap: usize, native: Native) -> io::Result<Vec<u8>> {
+    receive_with(io, cap, native, 0).await
+}
+
+/// `receive_message` with the `slack` of `fill`.
+pub async fn receive_with<T: AsyncRead + Unpin>(io: &mut T, cap: usize, native: Native, slack: usize) -> io::Result<Vec<u8>> {
     let (mut state, mut input, mut output) = (Carried::new(cap), Vec::new(), Vec::new());
     loop {
         let count = state.need() as usize;
         if count == 0 || count > MAX_BODY {
             return Err(invalid("native receive broke its contract"));
         }
-        fill(io, &mut input, count).await?;
+        let start = trace::now();
+        fill(io, &mut input, count, slack).await?;
+        let filled = trace::now();
+        let mut grown = filled;
         let mut status = state.step(native, &input[..count], &mut output)?;
         if status == NEED_OUTPUT {
             let total = state.need() as usize;
@@ -127,8 +156,10 @@ pub async fn receive_message<T: AsyncRead + Unpin>(io: &mut T, cap: usize, nativ
             let declared = state.0[2] as usize;
             let capacity = total.saturating_mul(2).min(declared.max(total));
             output.try_reserve_exact(capacity - output.len()).map_err(io::Error::other)?;
+            grown = trace::now();
             status = state.step(native, &input[..count], &mut output)?;
         }
+        if count > 64 { trace::body([start, filled, grown, trace::now()], input.as_ptr(), output.as_ptr()); }
         match status {
             DONE => return Ok(output),
             NEED_INPUT => {}

@@ -2,12 +2,42 @@
 //! Measures the unchanged Verity public response codec against an unproved entry.
 mod adapter;
 mod validation;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::{collections::BTreeMap, hint::black_box, path::Path, time::Instant};
 use futures::executor::block_on;
 use libp2p::request_response::Codec as _;
 use libssz::SszEncode;
 use serde::{Deserialize, Serialize};
 use verity_p2p::beacon::{codec::Codec, Protocol, Response};
+
+/// The system allocator, counting the growths of large blocks that had to move.
+struct Counting;
+static MOVED: AtomicU64 = AtomicU64::new(0);
+// SAFETY: every call is passed on unchanged to the system allocator.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 { unsafe { System.alloc(layout) } }
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 { unsafe { System.alloc_zeroed(layout) } }
+    unsafe fn dealloc(&self, block: *mut u8, layout: Layout) { unsafe { System.dealloc(block, layout) } }
+    unsafe fn realloc(&self, block: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        let next = unsafe { System.realloc(block, layout, size) };
+        if layout.size() >= 4096 && next != block { MOVED.fetch_add(1, Ordering::Relaxed); }
+        next
+    }
+}
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+unsafe extern "C" { fn getrusage(who: i32, usage: *mut [i64; 18]) -> i32; }
+
+/// Moved large blocks, page faults and the traced cycles of this process so far.
+fn counters() -> [u64; 5] {
+    let mut usage = [0; 18];
+    // SAFETY: `struct rusage` is 144 bytes on x86-64 Linux; the ninth word counts minor faults.
+    assert_eq!(unsafe { getrusage(0, &mut usage) }, 0);
+    let cell = |i: usize| adapter::receive::trace::CELLS[i].load(Ordering::Relaxed);
+    [MOVED.load(Ordering::Relaxed), usage[8] as u64, cell(0), cell(1), cell(2)]
+}
 
 #[derive(Deserialize)]
 struct Case { name: String, kind: String, wire: String, source: String }
@@ -45,19 +75,20 @@ use adapter::{Crc, Decode, Native};
 struct Candidate { name: &'static str, kind: Kind }
 
 #[derive(Clone, Copy)]
-enum Kind { Callback(Native), OnePass, Resumable(adapter::Step) }
+enum Kind { Callback(Native), OnePass, Resumable(adapter::Step, usize) }
 
 const fn native(name: &'static str, crc: Crc, decode: Decode, lean: bool) -> Candidate {
     Candidate { name, kind: Kind::Callback(Native { crc, decode, lean }) }
 }
 
-const CANDIDATES: [Candidate; 15] = [
+const CANDIDATES: [Candidate; 16] = [
     native("vector-slice32", Crc::Table, Decode::Vector, false),
     native("vector-crc32x3", Crc::Parallel, Decode::Vector, false),
     Candidate { name: "rust-one-pass", kind: Kind::OnePass },
-    Candidate { name: "resumable", kind: Kind::Resumable(adapter::prototype_receive_step) },
-    Candidate { name: "resumable-fast-decode", kind: Kind::Resumable(adapter::fast_decode_receive_step) },
-    Candidate { name: "resumable-proved-crc", kind: Kind::Resumable(adapter::proved_crc_receive_step) },
+    Candidate { name: "resumable", kind: Kind::Resumable(adapter::prototype_receive_step, 0) },
+    Candidate { name: "resumable-fast-decode", kind: Kind::Resumable(adapter::fast_decode_receive_step, 0) },
+    Candidate { name: "resumable-joined", kind: Kind::Resumable(adapter::fast_decode_receive_step, 8192) },
+    Candidate { name: "resumable-proved-crc", kind: Kind::Resumable(adapter::proved_crc_receive_step, 0) },
     native("vector-fold8", Crc::Fold8, Decode::Vector, false),
     native("merged-fold8", Crc::Fold8, Decode::Merged, true),
     native("merged-foldcopy", Crc::FoldCopy, Decode::Merged, true),
@@ -84,9 +115,9 @@ impl Candidate {
         match self.kind {
             Kind::Callback(native) => adapter::receive(bytes, kind, fragment, native),
             Kind::OnePass => adapter::one_pass(bytes, kind, fragment),
-            Kind::Resumable(step) => {
+            Kind::Resumable(step, slack) => {
                 let mut reader = adapter::Reader { cursor: futures::io::Cursor::new(bytes), fragment };
-                let response = block_on(adapter::resumable(&mut reader, kind, step))?;
+                let response = block_on(adapter::resumable(&mut reader, kind, step, slack))?;
                 Ok((response, reader.cursor.position() as usize))
             }
         }
@@ -101,7 +132,7 @@ fn sample(inputs: &[Loaded], kind: Protocol, fragment: usize, native: Option<Can
         let bytes = &inputs[(call + offset) % inputs.len()].bytes;
         if let Some(candidate) = native {
             let result = black_box(candidate.receive(black_box(bytes), kind, fragment).unwrap());
-            if !matches!(candidate.kind, Kind::Resumable(_)) { adapter::end_probe(bytes, result.1, kind); }
+            if !matches!(candidate.kind, Kind::Resumable(..)) { adapter::end_probe(bytes, result.1, kind); }
         } else { black_box(reference(black_box(bytes), kind, fragment).unwrap()); }
     }
     start.elapsed().as_secs_f64() * 1e9 / calls as f64
@@ -112,6 +143,10 @@ struct Row<'a> {
     name: &'a str, kind: &'a str, source: &'a str, candidate: &'a str,
     sizes: Vec<usize>, wire_sizes: Vec<usize>, messages: usize, fragment: usize, calls: usize,
     native_ns: Vec<f64>, rust_ns: Vec<f64>,
+    /// `counters`, a call, over all trials.
+    native_events: [f64; 5], rust_events: [f64; 5],
+    /// The last wire, input and output addresses.
+    places: [u64; 3],
 }
 
 fn measure(name: &str, case: &Case, inputs: &[Loaded], fragment: usize, candidate: Candidate, trials: usize) {
@@ -121,7 +156,7 @@ fn measure(name: &str, case: &Case, inputs: &[Loaded], fragment: usize, candidat
     let mut row = Row { name, kind: &case.kind, source: &case.source,
         candidate: candidate.name,
         sizes: inputs.iter().map(|x| x.size).collect(), wire_sizes: inputs.iter().map(|x| x.bytes.len()).collect(),
-        messages: inputs.len(), fragment, calls, native_ns: Vec::new(), rust_ns: Vec::new() };
+        messages: inputs.len(), fragment, calls, native_ns: Vec::new(), rust_ns: Vec::new(), native_events: [0.0; 5], rust_events: [0.0; 5], places: [0; 3] };
     for trial in 0..trials + 12 {
         let (ours, rust) = if trial % 2 == 0 {
             (sample(inputs, kind, fragment, Some(candidate), calls, trial), sample(inputs, kind, fragment, None, calls, trial))
@@ -140,7 +175,7 @@ fn validate(bytes: &[u8], kind: Protocol, fragment: usize, candidate: Candidate)
     assert_eq!(expected, actual);
     assert_eq!(consumed, bytes.len());
     // This one reads whole responses, like the codec; resume-tests checks where it stops.
-    if matches!(candidate.kind, Kind::Resumable(_)) { return payload_size(&expected); }
+    if matches!(candidate.kind, Kind::Resumable(..)) { return payload_size(&expected); }
     let mut following = bytes.to_vec();
     following.extend_from_slice(b"NEXT");
     assert_eq!(candidate.receive(&following, kind, fragment).unwrap(), (actual, consumed));
@@ -154,13 +189,21 @@ fn measure_each(cases: &[Case], inputs: &[Loaded], fragment: usize, candidate: C
         name: &case.name, kind: &case.kind, source: &case.source,
         candidate: candidate.name,
         sizes: vec![input.size], wire_sizes: vec![input.bytes.len()], messages: 1, fragment,
-        calls: (32 * 1024 / input.size.max(1)).clamp(1, 16), native_ns: Vec::new(), rust_ns: Vec::new() }).collect();
+        calls: (32 * 1024 / input.size.max(1)).clamp(1, 16), native_ns: Vec::new(), rust_ns: Vec::new(), native_events: [0.0; 5], rust_events: [0.0; 5], places: [0; 3] }).collect();
     for trial in 0..trials + 12 {
         for step in 0..cases.len() {
             let index = (step + trial) % cases.len();
             let (row, input) = (&mut rows[index], std::slice::from_ref(&inputs[index]));
             let kind = protocol(&cases[index].kind);
-            let time = |native| sample(input, kind, fragment, native, row.calls, 0);
+            let (calls, total) = (row.calls, row.calls as f64 * (trials + 12) as f64);
+            let mut time = |native: Option<Candidate>| {
+                let before = counters();
+                let time = sample(input, kind, fragment, native, calls, 0);
+                let after = counters();
+                let events = if native.is_some() { &mut row.native_events } else { &mut row.rust_events };
+                for i in 0..5 { events[i] += (after[i] - before[i]) as f64 / total; }
+                time
+            };
             let (ours, rust) = if (trial + step) % 2 == 0 {
                 let ours = time(Some(candidate));
                 (ours, time(None))
@@ -169,6 +212,8 @@ fn measure_each(cases: &[Case], inputs: &[Loaded], fragment: usize, candidate: C
                 (time(Some(candidate)), rust)
             };
             if trial >= 12 { row.native_ns.push(ours); row.rust_ns.push(rust); }
+            let cell = |i: usize| adapter::receive::trace::CELLS[i].load(Ordering::Relaxed);
+            row.places = [inputs[index].bytes.as_ptr() as u64, cell(3), cell(4)];
         }
     }
     for row in rows { println!("{}", serde_json::to_string(&row).unwrap()); }
@@ -202,6 +247,7 @@ fn main() {
     if args[1] == "validate" { return validation::run(); }
     if args[1] == "prepare-spec" { return prepare(Path::new(&args[2]), Path::new(&args[3])); }
     assert!(args[1] == "measure" || args[1] == "measure-each");
+    adapter::receive::trace::ON.store(std::env::var_os("TRACE").is_some(), Ordering::Relaxed);
     let path = Path::new(&args[2]);
     let cases: Vec<Case> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let trials = std::env::var("TRIALS").map_or(160, |x| x.parse().unwrap());

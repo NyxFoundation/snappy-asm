@@ -10,7 +10,7 @@ on:
         description: Names from bench.rs
         default: resumable-fast-decode
       placement_only:
-        description: Only time the checksummed copy at every input and output placement
+        description: Only time the checksummed copy at every placement and trace one message
         type: boolean
         default: false
   pull_request:
@@ -58,6 +58,20 @@ jobs:
         run: |
           gcc -O2 experiments/message-receive/alias.c asm/x86-64/generated/copy-crc32c-clmul.s -o "$RUNNER_TEMP/alias"
           for round in 1 2 3; do taskset -c 0 "$RUNNER_TEMP/alias"; done
+      - name: Trace where one message spends its time
+        if: steps.cpu.outputs.wanted == 'true' && inputs.placement_only
+        env:
+          TRACE: '1'
+          TRIALS: '30'
+          CANDIDATES: resumable-fast-decode,resumable-joined
+        run: |
+          cd experiments/message-receive
+          python3 build.py "$RUNNER_TEMP/trace" > "$RUNNER_TEMP/trace.log" 2>&1
+          python3 generate.py profiles.json "$RUNNER_TEMP/synthetic" > /dev/null
+          for round in 1 2 3 4 5; do
+            taskset -c 0 "$RUNNER_TEMP/trace/message-receive" measure-each "$RUNNER_TEMP/synthetic/manifest.json" |
+              python3 alloc_events.py synthetic-27-0 synthetic-10-29
+          done
       - name: Measure generated data from aggregate statistics only
         if: steps.cpu.outputs.wanted == 'true' && !inputs.placement_only
         env:
