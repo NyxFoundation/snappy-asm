@@ -15,10 +15,10 @@ open Kraken (WellFormedLayout)
 open SnappyAsm.Spec Std.ExtHashMap
 
 /-- The low 128 bits of a vector register. -/
-abbrev getX (z : RegZmms) (r : RegMm) : BitVec 128 := z.get (.xmm r)
+def getX (z : RegZmms) (r : RegMm) : BitVec 128 := z.get (.xmm r)
 
 /-- A legacy SSE write: the bits above stay. -/
-abbrev setX (z : RegZmms) (r : RegMm) (v : BitVec 128) : RegZmms := z.setLegacy (.xmm r) v
+def setX (z : RegZmms) (r : RegMm) (v : BitVec 128) : RegZmms := z.setLegacy (.xmm r) v
 
 theorem get512_set512_self (z : RegZmms) (r : RegMm) (v : BitVec 512) :
     (z.set512 r v).get512 r = v := by
@@ -159,10 +159,10 @@ theorem load_step {r : RegMm} {a : Reg64} {d : Int64} {B : List UInt8} {p : BitV
     (hd : P[i]? = some (sse (.movdqu (xmm r) (.mem (at_ a d)))))
     (hm : s.dmem =⋆ Eq (B.At p) ⋆ R) (room : start + 16 ≤ B.length)
     (bound : B.length ≤ 2 ^ 64) (address : s.regs.get64 a + d.toBitVec = p + .ofNat 64 start)
-    (h : Runs ⟨{ s with
-      zmms := setX s.zmms r (BitVec.ofInt 128 (Int.ofBytes ((B.drop start).take 16))) },
-      (exe).addrOf (i + 1)⟩) :
+    {v : BitVec 128} (value : BitVec.ofInt 128 (Int.ofBytes ((B.drop start).take 16)) = v)
+    (h : Runs ⟨{ s with zmms := setX s.zmms r v }, (exe).addrOf (i + 1)⟩) :
     Runs ⟨s, (exe).addrOf i⟩ := by
+  subst value
   refine step_at hd ?_
   have addr := addr_eq _ _ d address
   letI := (exe).labels
@@ -212,4 +212,8 @@ theorem store_step {r : RegMm} {a : Reg64} {d : Int64} {B : List UInt8} {p : Bit
   exact h _ (Block.slice_join start 16 length stored room bound)
 
 end
+
+/- From here on only the rules above are needed; unfolding 512-bit registers is slow. -/
+attribute [irreducible] getX setX
+
 end SnappyAsm.X64.Frame.CrcFold
