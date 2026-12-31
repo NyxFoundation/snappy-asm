@@ -39,25 +39,45 @@ fn payload_size(value: &Response) -> usize {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Candidate { Table, Hardware, OnePass }
+use adapter::{Crc, Decode, Native};
 
-const CANDIDATES: [Candidate; 3] = [Candidate::Table, Candidate::Hardware, Candidate::OnePass];
+#[derive(Clone, Copy)]
+struct Candidate { name: &'static str, native: Option<Native> }
+
+const fn native(name: &'static str, crc: Crc, decode: Decode, lean: bool) -> Candidate {
+    Candidate { name, native: Some(Native { crc, decode, lean }) }
+}
+
+const CANDIDATES: [Candidate; 12] = [
+    native("vector-slice32", Crc::Table, Decode::Vector, false),
+    native("vector-crc32x3", Crc::Parallel, Decode::Vector, false),
+    Candidate { name: "rust-one-pass", native: None },
+    native("vector-fold8", Crc::Fold8, Decode::Vector, false),
+    native("merged-fold8", Crc::Fold8, Decode::Merged, true),
+    native("merged-foldcopy", Crc::FoldCopy, Decode::Merged, true),
+    native("merged-slice32", Crc::Table, Decode::Merged, true),
+    native("shuffled-crc32x3", Crc::Parallel, Decode::Shuffled, true),
+    native("shuffled-fold4", Crc::Fold4, Decode::Shuffled, true),
+    native("shuffled-fold8", Crc::Fold8, Decode::Shuffled, true),
+    native("shuffled-foldcopy", Crc::FoldCopy, Decode::Shuffled, true),
+    native("reference-vpclmul256", Crc::FoldWide, Decode::Shuffled, true),
+];
+
+/// `CANDIDATES` in the environment, a comma-separated list of names, selects some.
+fn candidates() -> Vec<Candidate> {
+    let wide = std::is_x86_feature_detected!("vpclmulqdq") && std::is_x86_feature_detected!("avx2");
+    let selected = std::env::var("CANDIDATES").ok();
+    CANDIDATES.into_iter()
+        .filter(|c| wide || !c.name.starts_with("reference"))
+        .filter(|c| selected.as_ref().is_none_or(|names| names.split(',').any(|name| name == c.name)))
+        .collect()
+}
 
 impl Candidate {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Table => "vector-slice32",
-            Self::Hardware => "vector-crc32x3",
-            Self::OnePass => "rust-one-pass",
-        }
-    }
-
     fn receive(self, bytes: &[u8], kind: Protocol, fragment: usize) -> std::io::Result<(Response, usize)> {
-        match self {
-            Self::Table => adapter::receive(bytes, kind, fragment, false),
-            Self::Hardware => adapter::receive(bytes, kind, fragment, true),
-            Self::OnePass => adapter::one_pass(bytes, kind, fragment),
+        match self.native {
+            Some(native) => adapter::receive(bytes, kind, fragment, native),
+            None => adapter::one_pass(bytes, kind, fragment),
         }
     }
 }
@@ -88,7 +108,7 @@ fn measure(name: &str, case: &Case, inputs: &[Loaded], fragment: usize, candidat
     let mean_size = inputs.iter().map(|x| x.size).sum::<usize>() / inputs.len();
     let calls = inputs.len().max((512 * 1024 / mean_size.max(1)).clamp(4, 128));
     let mut row = Row { name, kind: &case.kind, source: &case.source,
-        candidate: candidate.name(),
+        candidate: candidate.name,
         sizes: inputs.iter().map(|x| x.size).collect(), wire_sizes: inputs.iter().map(|x| x.bytes.len()).collect(),
         messages: inputs.len(), fragment, calls, native_ns: Vec::new(), rust_ns: Vec::new() };
     for trial in 0..trials + 12 {
@@ -119,7 +139,7 @@ fn validate(bytes: &[u8], kind: Protocol, fragment: usize, candidate: Candidate)
 fn measure_each(cases: &[Case], inputs: &[Loaded], fragment: usize, candidate: Candidate, trials: usize) {
     let mut rows: Vec<Row> = cases.iter().zip(inputs).map(|(case, input)| Row {
         name: &case.name, kind: &case.kind, source: &case.source,
-        candidate: candidate.name(),
+        candidate: candidate.name,
         sizes: vec![input.size], wire_sizes: vec![input.bytes.len()], messages: 1, fragment,
         calls: (32 * 1024 / input.size.max(1)).clamp(1, 16), native_ns: Vec::new(), rust_ns: Vec::new() }).collect();
     for trial in 0..trials + 12 {
@@ -172,22 +192,23 @@ fn main() {
     let path = Path::new(&args[2]);
     let cases: Vec<Case> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let trials = std::env::var("TRIALS").map_or(160, |x| x.parse().unwrap());
-    assert!(std::is_x86_feature_detected!("sse4.2"), "hardware probe requires SSE4.2");
+    assert!(std::is_x86_feature_detected!("sse4.2") && std::is_x86_feature_detected!("ssse3")
+        && std::is_x86_feature_detected!("pclmulqdq"), "the candidates need SSE4.2, SSSE3 and PCLMULQDQ");
     if args[1] == "measure-each" {
         let inputs: Vec<_> = cases.iter().map(|case| {
             let bytes = std::fs::read(path.parent().unwrap().join(&case.wire)).unwrap();
-            let size = validate(&bytes, protocol(&case.kind), usize::MAX, Candidate::Hardware);
+            let size = validate(&bytes, protocol(&case.kind), usize::MAX, CANDIDATES[0]);
             Loaded { bytes, size }
         }).collect();
         for fragment in [usize::MAX, 4096] {
-            for candidate in CANDIDATES { measure_each(&cases, &inputs, fragment, candidate, trials); }
+            for candidate in candidates() { measure_each(&cases, &inputs, fragment, candidate, trials); }
         }
         return;
     }
     let mut groups: BTreeMap<String, (usize, Vec<Loaded>)> = BTreeMap::new();
     for (index, case) in cases.iter().enumerate() {
         let bytes = std::fs::read(path.parent().unwrap().join(&case.wire)).unwrap();
-        let size = validate(&bytes, protocol(&case.kind), usize::MAX, Candidate::Hardware);
+        let size = validate(&bytes, protocol(&case.kind), usize::MAX, CANDIDATES[0]);
         let bucket = size.max(1).next_power_of_two();
         let group = format!("{}-{}-{}", case.source, case.kind, bucket);
         groups.entry(group).or_insert_with(|| (index, Vec::new())).1.push(Loaded { bytes, size });
@@ -195,7 +216,7 @@ fn main() {
     for (name, (index, inputs)) in groups {
         let case = &cases[index];
         for fragment in [usize::MAX, 4096] {
-            for candidate in CANDIDATES {
+            for candidate in candidates() {
                 for input in &inputs { validate(&input.bytes, protocol(&case.kind), fragment, candidate); }
                 measure(&name, case, &inputs, fragment, candidate, trials);
             }

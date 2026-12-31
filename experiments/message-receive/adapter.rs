@@ -16,12 +16,25 @@ impl AsyncRead for Reader<'_> {
     }
 }
 
+/// The enumerations of `message.c`.
+#[derive(Clone, Copy)]
+pub enum Crc { Table, Parallel, Fold4, Fold8, FoldCopy, FoldWide }
+
+#[derive(Clone, Copy)]
+pub enum Decode { Vector, Merged, Shuffled }
+
+/// `lean` buffers are not cleared again before each frame is written over them.
+#[derive(Clone, Copy)]
+pub struct Native { pub crc: Crc, pub decode: Decode, pub lean: bool }
+
 struct State<'a> {
     reader: Reader<'a>,
     body: Vec<u8>,
     output: Vec<u8>,
     high_body: usize,
     high_output: usize,
+    /// Bytes handed out by `extend_lean` that the native side has not yet accepted.
+    pending: usize,
 }
 
 #[repr(C)]
@@ -33,7 +46,8 @@ struct Message {
     produced: usize,
     digest: u32,
     context_bytes: u32,
-    hardware: u32,
+    crc: u32,
+    decode: u32,
     decoder: [u64; 32],
 }
 const _: () = assert!(std::mem::size_of::<Message>() == 312);
@@ -62,6 +76,47 @@ unsafe extern "C" fn read(opaque: *mut c_void, count: usize) -> *const u8 {
     }
     state.high_body = state.high_body.max(state.body.capacity());
     state.body.as_ptr()
+}
+
+/// `read` without clearing: `body` only grows, and stays initialized from then on.
+unsafe extern "C" fn read_lean(opaque: *mut c_void, count: usize) -> *const u8 {
+    let state = unsafe { &mut *opaque.cast::<State<'_>>() };
+    if count > 76_490 { return std::ptr::null(); }
+    let waker = futures::task::noop_waker();
+    let mut cx = Context::from_waker(&waker);
+    let mut done = 0;
+    while done < count {
+        let end = count.min(done + 8192);
+        if end > state.body.len() {
+            if end > state.body.capacity() {
+                let capacity = state.body.capacity().saturating_mul(2).max(end).min(count);
+                if state.body.try_reserve_exact(capacity - state.body.len()).is_err() { return std::ptr::null(); }
+            }
+            state.body.resize(end, 0);
+        }
+        match Pin::new(&mut state.reader).poll_read(&mut cx, &mut state.body[done..end]) {
+            Poll::Ready(Ok(n)) if n != 0 => done += n,
+            _ => return std::ptr::null(),
+        }
+    }
+    state.body.as_ptr()
+}
+
+/// `extend` without clearing. The length covers the frame only when the next one, or the
+/// end, shows that the native side accepted it and so wrote every byte of it.
+unsafe extern "C" fn extend_lean(opaque: *mut c_void, count: usize, declared: usize) -> *mut u8 {
+    let state = unsafe { &mut *opaque.cast::<State<'_>>() };
+    unsafe { state.output.set_len(state.output.len() + state.pending) };
+    state.pending = 0;
+    let start = state.output.len();
+    if start > declared || count > declared - start { return std::ptr::null_mut(); }
+    let end = start + count;
+    if end > state.output.capacity() {
+        let capacity = state.output.capacity().saturating_mul(2).max(end).min(declared);
+        if state.output.try_reserve_exact(capacity - start).is_err() { return std::ptr::null_mut(); }
+    }
+    state.pending = count;
+    unsafe { state.output.as_mut_ptr().add(start) }
 }
 
 unsafe extern "C" fn extend(opaque: *mut c_void, count: usize, declared: usize) -> *mut u8 {
@@ -126,7 +181,7 @@ fn serial_crc(data: &[u8]) -> u32 {
 pub fn one_pass(bytes: &[u8], protocol: Protocol, fragment: usize) -> io::Result<(Response, usize)> {
     let invalid = || io::Error::from(io::ErrorKind::InvalidData);
     let mut state = State { reader: Reader { cursor: Cursor::new(bytes), fragment },
-        body: Vec::new(), output: Vec::new(), high_body: 0, high_output: 0 };
+        body: Vec::new(), output: Vec::new(), high_body: 0, high_output: 0, pending: 0 };
     let opaque = (&raw mut state).cast::<c_void>();
     let take = |count: usize| -> io::Result<&[u8]> {
         let data = unsafe { read(opaque, count) };
@@ -173,16 +228,19 @@ pub fn one_pass(bytes: &[u8], protocol: Protocol, fragment: usize) -> io::Result
     Ok((response(protocol, digest, state.output)?, consumed))
 }
 
-pub fn receive(bytes: &[u8], protocol: Protocol, fragment: usize, hardware: bool) -> io::Result<(Response, usize)> {
+pub fn receive(bytes: &[u8], protocol: Protocol, fragment: usize, native: Native) -> io::Result<(Response, usize)> {
     let mut state = State { reader: Reader { cursor: Cursor::new(bytes), fragment },
-        body: Vec::new(), output: Vec::new(), high_body: 0, high_output: 0 };
+        body: Vec::new(), output: Vec::new(), high_body: 0, high_output: 0, pending: 0 };
     let (cap, context) = shape(protocol);
-    let mut message = Message { opaque: (&mut state as *mut State<'_>).cast(), read, extend,
-        cap, produced: 0, digest: 0, context_bytes: context as u32, hardware: hardware.into(), decoder: [0; 32] };
+    let mut message = Message { opaque: (&raw mut state).cast(),
+        read: if native.lean { read_lean } else { read }, extend: if native.lean { extend_lean } else { extend },
+        cap, produced: 0, digest: 0, context_bytes: context as u32,
+        crc: native.crc as u32, decode: native.decode as u32, decoder: [0; 32] };
     if unsafe { prototype_message_receive(&mut message) } != 0 {
         return Err(io::Error::from(io::ErrorKind::InvalidData));
     }
     std::hint::black_box(&message.decoder);
+    unsafe { state.output.set_len(state.output.len() + state.pending) };
     let consumed = state.reader.cursor.position() as usize;
     Ok((response(protocol, message.digest.to_le_bytes(), state.output)?, consumed))
 }

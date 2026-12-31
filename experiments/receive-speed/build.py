@@ -23,6 +23,22 @@ def tags(directory):
     (directory / 'tags.h').write_text('static const uint32_t tags[256] = {\n' + ',\n'.join(
         ', '.join(str(x) for x in values[i:i + 8]) for i in range(0, 256, 8)) + '\n};\n')
 
+    merged = []
+    for tag in range(256):
+        kind = tag & 3
+        if kind == 0:
+            length = 1 + (tag >> 2)
+            merged.append(length | (0 if length > 60 else 16 << 16))
+        else:
+            length = 4 + ((tag >> 2) & 7) if kind == 1 else 1 + (tag >> 2)
+            high = (tag & 224) << 3 if kind == 1 else 0
+            merged.append(length | (high << 16))
+    periods = [[index % offset if offset else 0 for index in range(64)] for offset in range(16)]
+    (directory / 'merged.h').write_text(
+        'static const uint32_t merged[256] = {' + ','.join(map(str, merged)) + '};\n'
+        'static const uint8_t periods[16][64] __attribute__((unused)) = {'
+        + ','.join('{' + ','.join(map(str, row)) + '}' for row in periods) + '};\n')
+
 
 def objects(directory, cc):
     output = []
@@ -37,6 +53,13 @@ def objects(directory, cc):
         args = [cc, *flags, f'-DENTRY=prototype_{name}', f'-DWILD={wild}', f'-DTABLE={table}', f'-DFAST={fast}', f'-DREP={rep}', f'-DPERIOD={period}', f'-DVECTOR={int(name == "vector")}',
                 '-I', str(directory), '-c', str(HERE / 'decode.c'), '-o', str(target)]
         subprocess.run(args, check=True)
+        output.append(target)
+    for name, chunk, shuffle in [('merged16', 16, 0), ('merged32', 32, 0), ('merged64', 64, 0),
+                                 ('shuffled16', 16, 1), ('shuffled32', 32, 1), ('shuffled64', 64, 1)]:
+        target = directory / f'{name}.o'
+        subprocess.run([cc, *flags, f'-DENTRY=prototype_{name}', '-DWILD=1', '-DTABLE=1', '-DVECTOR=1',
+                        f'-DMERGED={chunk}', f'-DSHUFFLE={shuffle}', '-I', str(directory), '-c',
+                        str(HERE / 'decode.c'), '-o', str(target)], check=True)
         output.append(target)
     target = directory / 'proved.o'
     subprocess.run([cc, '-c', str(ROOT / 'asm/x86-64/generated/decompress-block.s'), '-o', str(target)], check=True)

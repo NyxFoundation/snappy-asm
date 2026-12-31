@@ -8,6 +8,12 @@ unsafe extern "C" {
     fn prototype_crc_32(input: *const u8, size: usize) -> u32;
     fn prototype_crc_hardware(input: *const u8, size: usize) -> u32;
     fn prototype_crc_parallel(input: *const u8, size: usize) -> u32;
+    fn prototype_clmul_4_table(out: *mut u8, input: *const u8, size: usize) -> u32;
+    fn prototype_clmul_4_barrett(out: *mut u8, input: *const u8, size: usize) -> u32;
+    fn prototype_clmul_6_table(out: *mut u8, input: *const u8, size: usize) -> u32;
+    fn prototype_clmul_8_table(out: *mut u8, input: *const u8, size: usize) -> u32;
+    fn prototype_clmul_8_barrett(out: *mut u8, input: *const u8, size: usize) -> u32;
+    fn prototype_vpclmul(out: *mut u8, input: *const u8, size: usize) -> u32;
 }
 
 fn proved(data: &[u8]) -> u32 {
@@ -44,6 +50,21 @@ fn functions() -> Vec<(&'static str, fn(&[u8]) -> u32)> {
             prototype_crc_parallel(b.as_ptr(), b.len())
         }));
     }
+    if std::is_x86_feature_detected!("pclmulqdq") {
+        let folded: [(&str, fn(&[u8]) -> u32); 5] = [
+            ("clmul4", |b| unsafe { prototype_clmul_4_table(std::ptr::null_mut(), b.as_ptr(), b.len()) }),
+            ("clmul4-barrett", |b| unsafe { prototype_clmul_4_barrett(std::ptr::null_mut(), b.as_ptr(), b.len()) }),
+            ("clmul6", |b| unsafe { prototype_clmul_6_table(std::ptr::null_mut(), b.as_ptr(), b.len()) }),
+            ("clmul8", |b| unsafe { prototype_clmul_8_table(std::ptr::null_mut(), b.as_ptr(), b.len()) }),
+            ("clmul8-barrett", |b| unsafe { prototype_clmul_8_barrett(std::ptr::null_mut(), b.as_ptr(), b.len()) }),
+        ];
+        list.extend(folded);
+    }
+    if std::is_x86_feature_detected!("vpclmulqdq") && std::is_x86_feature_detected!("avx2") {
+        list.push(("vpclmul256-reference", |b| unsafe {
+            prototype_vpclmul(std::ptr::null_mut(), b.as_ptr(), b.len())
+        }));
+    }
     list
 }
 
@@ -72,7 +93,7 @@ fn validate(functions: &[(&str, fn(&[u8]) -> u32)]) {
 fn main() {
     let functions = functions();
     validate(&functions);
-    for size in [0usize, 16, 80, 256, 4096, 65536, 2 * 1024 * 1024] {
+    for size in [0usize, 1, 8, 15, 16, 24, 63, 80, 92, 128, 256, 512, 1024, 4096, 16384, 65536, 2 * 1024 * 1024] {
         let data: Vec<_> = (0..64)
             .map(|block| {
                 (0..size)
@@ -82,7 +103,8 @@ fn main() {
             .collect();
         let mut times = vec![Vec::new(); functions.len()];
         let calls = (262144 / size.max(1)).clamp(2, 8192);
-        for trial in 0..172 {
+        let trials = std::env::var("TRIALS").map_or(160, |x| x.parse::<usize>().unwrap());
+        for trial in 0..trials + 12 {
             for slot in 0..functions.len() {
                 let index = (slot + trial) % functions.len();
                 let call = black_box(functions[index].1);

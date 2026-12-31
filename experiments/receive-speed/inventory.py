@@ -64,7 +64,10 @@ def self_test():
 if __name__ == '__main__':
     self_test()
     directory = Path(sys.argv[1])
-    objects = [*sorted((directory / 'decode').glob('*.o')), *sorted((directory / 'crc').glob('*.o'))]
+    # clmul_scope.py checks these with Kraken's own parser; crc-wide is a reference only.
+    skipped = {'crc-clmul', 'crc-wide', 'shuffled16', 'shuffled32', 'shuffled64'}
+    objects = [path for part in ('decode', 'crc') for path in sorted((directory / part).glob('*.o'))
+               if path.stem not in skipped]
     result = {str(path.relative_to(directory)): inspect(path) for path in objects}
     assert len(result) >= 10
     (directory / 'instruction-inventory.json').write_text(json.dumps(result, indent=2) + '\n')

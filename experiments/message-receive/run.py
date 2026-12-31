@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
+import time
 import analyze
 
 HERE = Path(__file__).resolve().parent
@@ -30,6 +32,31 @@ def metadata(directory, binary):
     (directory / 'metadata.json').write_text(json.dumps(record, indent=2) + '\n')
 
 
+class Load:
+    """Samples the machine's load while a measurement runs, to be read beside its result."""
+
+    def __init__(self, path):
+        self.path, self.stop = path, threading.Event()
+        self.thread = threading.Thread(target=self.sample, daemon=True)
+
+    def sample(self):
+        with self.path.open('a') as output:
+            while True:
+                fields = list(map(int, Path('/proc/stat').read_text().splitlines()[0].split()[1:9]))
+                output.write(json.dumps({'time': time.time(), 'loadavg': Path('/proc/loadavg').read_text().split()[:3],
+                                         'busy_jiffies': sum(fields) - fields[3] - fields[4], 'jiffies': sum(fields)}) + '\n')
+                output.flush()
+                if self.stop.wait(5):
+                    return
+
+    def __enter__(self):
+        self.thread.start()
+
+    def __exit__(self, *_):
+        self.stop.set()
+        self.thread.join()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
@@ -38,6 +65,7 @@ def main():
     parser.add_argument('--profile', type=Path, default=HERE / 'profiles.json')
     parser.add_argument('--runs', type=int, default=2)
     parser.add_argument('--each', action='store_true', help='also measure every message on its own')
+    parser.add_argument('--each-only', action='store_true', help='measure single messages and no groups')
     args = parser.parse_args()
     directory = args.directory.resolve()
     directory.mkdir(parents=True, exist_ok=True)
@@ -51,12 +79,15 @@ def main():
     command([str(binary), 'validate'], directory / 'validation.log')
     os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
     metadata(directory, binary)
-    for iteration in range(args.runs):
-        command([str(binary), 'measure', str(manifest)], directory / f'receive-{iteration}.jsonl')
-        if args.each:
-            command([str(binary), 'measure-each', str(manifest)], directory / f'each-{iteration}.jsonl')
-    analyze.summarize(directory)
-    if args.each:
+    with Load(directory / 'load.jsonl'):
+        for iteration in range(args.runs):
+            if not args.each_only:
+                command([str(binary), 'measure', str(manifest)], directory / f'receive-{iteration}.jsonl')
+            if args.each or args.each_only:
+                command([str(binary), 'measure-each', str(manifest)], directory / f'each-{iteration}.jsonl')
+    if not args.each_only:
+        analyze.summarize(directory)
+    if args.each or args.each_only:
         analyze.each(directory)
 
 

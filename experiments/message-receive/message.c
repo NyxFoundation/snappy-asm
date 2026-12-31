@@ -13,15 +13,24 @@ typedef struct {
     Extend extend;
     size_t cap, produced;
     uint32_t digest;
-    uint32_t context_bytes, hardware;
+    uint32_t context_bytes, crc, decode;
     uint64_t decoder[32];
 } Message;
 _Static_assert(sizeof(Message) == 312, "Rust Message layout");
 _Static_assert(offsetof(Message, decoder) == 56, "Rust decoder context offset");
 
 extern uint64_t prototype_vector(uint64_t *);
+extern uint64_t prototype_merged32(uint64_t *);
+extern uint64_t prototype_shuffled32(uint64_t *);
 extern uint32_t prototype_crc_32(const uint8_t *, size_t);
 extern uint32_t prototype_crc_parallel(const uint8_t *, size_t);
+extern uint32_t prototype_clmul_4_barrett(uint8_t *, const uint8_t *, size_t);
+extern uint32_t prototype_clmul_8_table(uint8_t *, const uint8_t *, size_t);
+extern uint32_t prototype_clmul_copy(uint8_t *, const uint8_t *, size_t);
+extern uint32_t prototype_vpclmul(uint8_t *, const uint8_t *, size_t);
+
+enum { CRC_TABLE, CRC_PARALLEL, CRC_FOLD_4, CRC_FOLD_8, CRC_FOLD_COPY, CRC_FOLD_WIDE };
+enum { DECODE_VECTOR, DECODE_MERGED, DECODE_SHUFFLED };
 
 static uint32_t le32(const uint8_t *p) {
     uint32_t n;
@@ -63,6 +72,23 @@ static void copy(uint8_t *out, const uint8_t *input, size_t size) {
     for (; i != size; ++i) out[i] = input[i];
 }
 
+static uint32_t checksum(unsigned crc, const uint8_t *p, size_t size) {
+    switch (crc) {
+    case CRC_PARALLEL: return prototype_crc_parallel(p, size);
+    case CRC_FOLD_4: return prototype_clmul_4_barrett(0, p, size);
+    case CRC_FOLD_8:
+    case CRC_FOLD_COPY: return prototype_clmul_8_table(0, p, size);
+    case CRC_FOLD_WIDE: return prototype_vpclmul(0, p, size);
+    default: return prototype_crc_32(p, size);
+    }
+}
+
+static uint64_t decode(unsigned decoder, uint64_t *context) {
+    if (decoder == DECODE_SHUFFLED) return prototype_shuffled32(context);
+    if (decoder == DECODE_MERGED) return prototype_merged32(context);
+    return prototype_vector(context);
+}
+
 static int data(Message *m, unsigned kind, const uint8_t *body, size_t size, size_t declared) {
     if (size < 4) return 0;
     const uint32_t expected = le32(body);
@@ -73,15 +99,19 @@ static int data(Message *m, unsigned kind, const uint8_t *body, size_t size, siz
     if (count > 65536 || count > declared - m->produced) return 0;
     uint8_t *target = m->extend(m->opaque, count, declared);
     if (!target) return 0;
-    if (kind == 0) {
-        m->decoder[10] = (uintptr_t)input;
-        m->decoder[11] = input_size;
-        m->decoder[12] = (uintptr_t)target;
-        m->decoder[13] = count;
-        if (prototype_vector(m->decoder) != 0) return 0;
-    } else copy(target, input, count);
-    const uint32_t actual = m->hardware ? prototype_crc_parallel(target, count)
-                                        : prototype_crc_32(target, count);
+    uint32_t actual;
+    if (kind == 1 && m->crc == CRC_FOLD_COPY) {
+        actual = prototype_clmul_copy(target, input, count);
+    } else {
+        if (kind == 0) {
+            m->decoder[10] = (uintptr_t)input;
+            m->decoder[11] = input_size;
+            m->decoder[12] = (uintptr_t)target;
+            m->decoder[13] = count;
+            if (decode(m->decode, m->decoder) != 0) return 0;
+        } else copy(target, input, count);
+        actual = checksum(m->crc, target, count);
+    }
     if (actual != expected) return 0;
     m->produced += count;
     return 1;

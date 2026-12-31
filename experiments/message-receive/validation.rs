@@ -10,7 +10,7 @@ fn wire(data: &[u8]) -> Vec<u8> {
 
 fn rejected(bytes: &[u8], fragment: usize) {
     let reference = super::reference(bytes, Protocol::BlocksByRange, fragment);
-    for candidate in super::CANDIDATES {
+    for candidate in super::candidates() {
         let native = candidate.receive(bytes, Protocol::BlocksByRange, fragment);
         if let Ok((value, consumed)) = &native {
             if *consumed < bytes.len() {
@@ -39,7 +39,7 @@ pub fn run() {
             }).collect();
             let bytes = wire(&data);
             for fragment in [1, 4096, usize::MAX] {
-                for candidate in super::CANDIDATES {
+                for candidate in super::candidates() {
                     super::validate(&bytes, Protocol::BlocksByRange, fragment, candidate);
                 }
                 for cut in (0..bytes.len().min(32)).chain(bytes.len().saturating_sub(8)..bytes.len()) {

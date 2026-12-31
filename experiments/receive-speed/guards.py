@@ -49,7 +49,8 @@ def cases():
 
 def run(library):
     entries = ['nyx_snappy_v1_decompress_block'] + ['prototype_' + name for name in
-               ('strict', 'wild', 'table', 'fast', 'fast_table', 'rep', 'period', 'vector')]
+               ('strict', 'wild', 'table', 'fast', 'fast_table', 'rep', 'period', 'vector',
+               'merged16', 'merged32', 'merged64', 'shuffled16', 'shuffled32', 'shuffled64')]
     calls = [getattr(library, name) for name in entries]
     for call in calls:
         call.argtypes, call.restype = [C.POINTER(C.c_uint64)], C.c_uint64

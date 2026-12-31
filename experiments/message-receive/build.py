@@ -53,7 +53,12 @@ def compile_objects(directory):
     assert not re.search(r'\bcrc32[bwlq]?\s', disassembly), 'hardware instruction in software CRC'
     message = directory / 'message.o'
     subprocess.run([*flags, '-Wall', '-Wextra', '-Werror', '-c', str(HERE / 'message.c'), '-o', str(message)], check=True)
-    return [decode / 'vector.o', crc_object, message]
+    folded = []
+    for name in ('crc-clmul', 'crc-wide'):
+        folded.append(crc / (name + '.o'))
+        subprocess.run([*flags, '-Wall', '-Wextra', '-Werror', '-I', str(crc), '-c',
+                        str(HERE.parent / 'receive-speed' / (name + '.c')), '-o', str(folded[-1])], check=True)
+    return [*(decode / (name + '.o') for name in ('vector', 'merged32', 'shuffled32')), crc_object, *folded, message]
 
 
 def main():

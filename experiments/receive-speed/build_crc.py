@@ -38,6 +38,7 @@ def generate(directory):
             row.append(crc)
         advance.append(row)
     (directory / 'crc-tables.h').write_text(emit_table('tables', tables) + emit_table('advance', advance))
+    (directory / 'crc-clmul-constants.h').write_text(clmul_constants())
     software = []
     for count in (8, 16, 32):
         terms = [f'tables[{count - 1 - i}][(v{i // 4} >> {i % 4 * 8}) & 255]' for i in range(count)]
@@ -53,6 +54,38 @@ def generate(directory):
 }}
 ''')
     (directory / 'crc-software.h').write_text('\n'.join(software))
+
+
+def clmul_constants():
+    """Folding constants, computed from the polynomial rather than copied."""
+    polynomial = 0x11edc6f41
+
+    def power(exponent):
+        value = 1
+        for _ in range(exponent):
+            value <<= 1
+            if value >> 32:
+                value ^= polynomial
+        return value
+
+    def reflect(value, width):
+        return int(format(value, f'0{width}b')[::-1], 2)
+
+    def fold(count):
+        return [reflect(power(8 * count + 63), 64), reflect(power(8 * count - 1), 64)]
+
+    quotient, remainder = 0, 1 << 64
+    for bit in range(32, -1, -1):
+        if remainder >> (bit + 32) & 1:
+            quotient |= 1 << bit
+            remainder ^= polynomial << bit
+    values = {'FOLD_16': fold(16), 'FOLD_2': fold(32), 'FOLD_4': fold(64), 'FOLD_6': fold(96),
+              'FOLD_8': fold(128), 'FOLD_16_LANES': fold(256),
+              'REDUCE_128': [reflect(power(95), 64), reflect(power(31), 64)],
+              'REDUCE_96': [reflect(power(63), 64), 0],
+              'BARRETT': [reflect(quotient, 33), reflect(polynomial, 33)]}
+    return ''.join(f'static const uint64_t {name}[2] __attribute__((unused)) = '
+                   f'{{{a:#x}ull, {b:#x}ull}};\n' for name, (a, b) in values.items())
 
 
 def reference():
@@ -75,6 +108,11 @@ def main():
     directory = args.directory.resolve()
     directory.mkdir(parents=True, exist_ok=True)
     generate(directory)
+    flags = ['gcc', '-O3', '-march=x86-64', '-fcf-protection=none', '-fno-tree-vectorize', '-fno-tree-slp-vectorize',
+             '-fno-tree-loop-distribute-patterns', '-Wall', '-Wextra', '-Werror', '-I', str(directory)]
+    folded = [directory / 'crc-clmul.o', directory / 'crc-wide.o']
+    for target in folded:
+        subprocess.run([*flags, '-c', str(HERE / (target.stem + '.c')), '-o', str(target)], check=True)
     obj = directory / 'crc-prototypes.o'
     subprocess.run(['gcc', '-O3', '-march=x86-64', '-fcf-protection=none', '-fno-tree-vectorize', '-fno-tree-slp-vectorize',
                     '-I', str(directory), '-c', str(HERE / 'crc.c'), '-o', str(obj)], check=True)
@@ -83,7 +121,7 @@ def main():
     prefix, out = reference()
     rust = directory / 'crc-probe.rs'
     rust.write_text(prefix + (HERE / 'crc_probe.rs').read_text())
-    subprocess.run(['rustc', '+1.97.1', '--edition=2024', '-O', str(rust), '-C', f'link-arg={obj}',
+    subprocess.run(['rustc', '+1.97.1', '--edition=2024', '-O', str(rust), *[arg for item in [obj, *folded] for arg in ['-C', f'link-arg={item}']],
                     '-C', f'link-arg={proved}', '-o', str(directory / 'crc-probe')], env=dict(os.environ, OUT_DIR=out), check=True)
 
 
