@@ -65,10 +65,12 @@ def compile_objects(directory):
     subprocess.run([*flags, '-DPROVED_CRC', '-DSTEP=fast_decode_receive_step', '-DDECODER=prototype_fast_decode', '-c', str(HERE / 'resume.c'), '-o', str(proved[-1])], check=True)
     proved.append(directory / 'short-tail-step.o')
     subprocess.run([*flags, '-DSTEP=short_tail_receive_step', '-DDECODER=prototype_fast_decode', '-c', str(HERE / 'resume.c'), '-o', str(proved[-1])], check=True)
+    proved.append(directory / 'fold-only-step.o')
+    subprocess.run([*flags, '-DFOLD_ONLY', '-DSTEP=fold_only_receive_step', '-DDECODER=prototype_fast_decode', '-c', str(HERE / 'resume.c'), '-o', str(proved[-1])], check=True)
     proved.append(directory / 'fast-decode.o')
     subprocess.run([*flags, '-c', str(HERE / 'fast-decode.s'), '-o', str(proved[-1])], check=True)
     folded = []
-    for name in ('crc-clmul', 'crc-wide'):
+    for name in ('crc-clmul', 'crc-wide', 'crc-fold-only'):
         folded.append(crc / (name + '.o'))
         subprocess.run([*flags, '-Wall', '-Wextra', '-Werror', '-I', str(crc), '-c',
                         str(HERE.parent / 'receive-speed' / (name + '.c')), '-o', str(folded[-1])], check=True)

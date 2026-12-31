@@ -10,11 +10,14 @@ use futures::{AsyncRead, executor::block_on, task::noop_waker};
 use receive::{Native, receive_message, receive_scratch};
 
 #[cfg(linked_step)]
-unsafe extern "C" { fn prototype_receive_step(step: *mut receive::Step) -> u64; }
+unsafe extern "C" {
+    fn prototype_receive_step(step: *mut receive::Step) -> u64;
+    fn fold_only_receive_step(step: *mut receive::Step) -> u64;
+}
 
 fn steps() -> Vec<Native> {
     #[cfg(linked_step)]
-    return vec![model::step, prototype_receive_step];
+    return vec![model::step, prototype_receive_step, fold_only_receive_step];
     #[cfg(not(linked_step))]
     vec![model::step]
 }

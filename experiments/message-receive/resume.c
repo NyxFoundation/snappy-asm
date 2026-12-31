@@ -48,6 +48,13 @@ static uint32_t checksum(uint64_t *context, uint8_t *out, const uint8_t *p, size
     else nyx_snappy_v1_masked_crc32c_clmul(context);
     return (uint32_t)context[11];
 }
+#elif defined FOLD_ONLY
+extern uint32_t prototype_fold_only(uint8_t *, const uint8_t *, size_t);
+extern uint32_t prototype_fold_only_copy(uint8_t *, const uint8_t *, size_t);
+static uint32_t checksum(uint64_t *context, uint8_t *out, const uint8_t *p, size_t n) {
+    (void)context;
+    return out ? prototype_fold_only_copy(out, p, n) : prototype_fold_only(0, p, n);
+}
 #else
 static uint32_t checksum(uint64_t *context, uint8_t *out, const uint8_t *p, size_t n) {
     (void)context;
