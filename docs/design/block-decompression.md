@@ -267,6 +267,21 @@ The check is itself checked. Each of the 194 declarations is weakened in turn, a
 `True` for example, and the comparison has to name it. For every entry, one definition is also
 weakened in its source and compiled; four of these seven pass the rest of the audit.
 
+All repository definitions have to live in modules named `SnappyAsm`; `check_audit.py` refuses
+Lean files elsewhere, which the lock would not cover. The lock guards against mistakes. A change
+made to deceive it, for example a definition that shadows a function `Audit.lean` calls, is not
+excluded, because Lean code can run anything while it is checked. That is left to review.
+
+### The assembly is the proved program
+
+The emitter is compiled Lean, and `implemented_by`, `extern` or `csimp` can exchange what runs
+without changing what a definition means. So the emitter is not trusted. `scripts/Emitted.lean`
+reads each committed `.s` back, and the kernel computes that its lines are the printed directives
+of the program in the proved registry, table bytes included. The kernel does not know compiled
+code. What stays trusted is Kraken's printer as the meaning of a directive, and the assembler.
+`check_emitted.py` runs this for all seven files, and changes operands, table bytes, lines and
+names to see them rejected. One control prints another program behind `implemented_by`.
+
 Kernel replay independently checks all owned compiled declarations and the
 freshly compiled contract audit, including the concrete nonempty length and
 block calls. Audit negative controls remove or weaken both new final theorems,
@@ -275,8 +290,8 @@ Generated artifacts come only from the certified source registry, including
 both entries; all Programs are printed twice and checked against the
 committed manifest. GCC and Clang tests use read-only input, guard pages at
 both ends of all spans, all eight input/output/context boundary placements,
-canaries, SysV probes, and fourteen decoder mutations. Blocks of 160 tags of every kind,
-valid, cut and corrupted, and blocks that end in many short or few long copies exercise
+canaries, SysV probes, and eighteen decoder mutations. Blocks of 160 tags of every kind,
+valid, cut and corrupted, and tags at every distance from either end exercise
 the fast path and each of its guards.
 
 Reproduce the new checks after the README's proof/build steps:

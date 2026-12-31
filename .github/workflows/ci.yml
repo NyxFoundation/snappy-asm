@@ -33,6 +33,8 @@ jobs:
           python3 scripts/check_audit.py
       - name: Compare every definition under the public contracts with the lock
         run: python3 scripts/check_contract_lock.py
+      - name: Compare the released assembly with the proved programs in the kernel
+        run: python3 scripts/check_emitted.py
       - name: Replay all owned declarations and audit certificates through the kernel
         run: python3 scripts/check_kernel.py
       - name: Reproduce released assembly twice and verify hashes

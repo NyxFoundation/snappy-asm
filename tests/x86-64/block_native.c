@@ -242,6 +242,65 @@ static void edge_tests(void) {
     }
 }
 
+/* Every distance from the end at which a copy or literal of the fast path would still write
+ * past it: the output beyond the declared length, or the input beyond its last byte. Other tags
+ * and, for the output, bytes after the block keep the opposite end far away. */
+static void distance_tests(void) {
+    static uint8_t data[4096], expected[4096];
+    for (size_t left = 33; left <= 300; left += left < 80 ? 1 : 7) for (size_t shape = 0; shape < 8; ++shape) {
+        static const size_t literals[] = {61, 100, 129, 200, 256};
+        const size_t copy = shape < 3 ? 33 + shape * 15 : 0, count = copy ? copy : literals[shape - 3];
+        if (count > left) continue;
+        const size_t first = 40, total = first + left;
+        size_t size = varint(data, (uint32_t)total), produced = first;
+        for (size_t k = 0; k < first; ++k) expected[k] = (uint8_t)(k * 5);
+        size += literal(data + size, expected, first);
+        if (copy) {
+            data[size++] = (uint8_t)((count - 1) << 2 | 2);
+            data[size++] = 17;
+            data[size++] = 0;
+        } else {
+            data[size++] = 240;
+            data[size++] = (uint8_t)(count - 1);
+        }
+        for (size_t k = 0; k < count; ++k, ++produced) {
+            expected[produced] = copy ? expected[produced - 17] : (uint8_t)(k * 3);
+            if (!copy) data[size++] = expected[produced];
+        }
+        while (produced < total) {
+            data[size++] = 2;
+            data[size++] = 17;
+            data[size++] = 0;
+            expected[produced] = expected[produced - 17];
+            ++produced;
+        }
+        block_case(data, size, total, 0, expected, total);
+        memset(data + size, 0, 320);
+        block_case(data, size + 320, total, 1, expected, total);
+    }
+    for (size_t count = 33; count <= 256; ++count) for (size_t after = 0; after <= 8; ++after) {
+        if (count == 61) count = 129;
+        const size_t first = 40, total = first + count + 64 * after;
+        size_t size = varint(data, (uint32_t)total), produced = first + count;
+        for (size_t k = 0; k < produced; ++k) expected[k] = (uint8_t)(k * 5);
+        size += literal(data + size, expected, first);
+        if (count <= 60) size += literal(data + size, expected + first, count);
+        else {
+            data[size++] = 240;
+            data[size++] = (uint8_t)(count - 1);
+            memcpy(data + size, expected + first, count);
+            size += count;
+        }
+        for (; produced < total; ++produced) expected[produced] = expected[produced - 17];
+        for (size_t k = 0; k < after; ++k) {
+            data[size++] = 63 << 2 | 2;
+            data[size++] = 17;
+            data[size++] = 0;
+        }
+        block_case(data, size, total, 0, expected, total);
+    }
+}
+
 static void header_case(const uint8_t *bytes, size_t size, uint64_t status,
                         uint64_t value, uint64_t consumed) {
     for (unsigned placement = 0; placement < 4; ++placement) {
@@ -284,6 +343,7 @@ int main(void) {
     copy_tests();
     mixed_tests();
     edge_tests();
+    distance_tests();
     puts("Block native guard pages, readonly input, unchanged bytes past the declared length and SysV checks passed");
     return 0;
 }

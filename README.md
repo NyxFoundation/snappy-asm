@@ -59,6 +59,7 @@ lake build
 lake env lean scripts/Audit.lean
 python3 scripts/check_audit.py
 python3 scripts/check_contract_lock.py
+python3 scripts/check_emitted.py
 python3 scripts/check_kernel.py
 python3 scripts/check_generated.py
 python3 tests/x86-64/check_table_image.py --cc gcc

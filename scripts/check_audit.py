@@ -20,9 +20,11 @@ MUTATIONS = {
 
 
 def check_inventory(paths):
-    entrypoints = {"EmitMain.lean", "OracleMain.lean", "scripts/Audit.lean"}
+    entrypoints = {"EmitMain.lean", "OracleMain.lean", "scripts/Audit.lean", "scripts/Emitted.lean",
+                   "lean/SnappyAsm.lean"}
+    # The contract lock covers modules named SnappyAsm, so there must be no others.
     for path in paths:
-        assert path in entrypoints or path.startswith(("lean/", "asm/x86-64/")), (
+        assert path in entrypoints or path.startswith(("lean/SnappyAsm/", "asm/x86-64/SnappyAsm/")), (
             f"Unclassified Lean source: {path}; add an audited module or a CI entrypoint")
 
 
@@ -31,12 +33,13 @@ def check_sources():
         ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.lean"],
         cwd=ROOT, text=True).split("\0")
     check_inventory(path for path in paths if path)
-    try:
-        check_inventory(["Unclassified.lean"])
-    except AssertionError as error:
-        assert "Unclassified Lean source" in str(error)
-    else:
-        raise AssertionError("source inventory accepted an unclassified Lean file")
+    for path in ("Unclassified.lean", "lean/Shared/Writable.lean"):
+        try:
+            check_inventory([path])
+        except AssertionError as error:
+            assert "Unclassified Lean source" in str(error)
+        else:
+            raise AssertionError(f"source inventory accepted {path}")
     print("Source inventory rejected an unclassified Lean file")
 
 
