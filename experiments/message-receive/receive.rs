@@ -168,10 +168,10 @@ thread_local! {
     static SCRATCH: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
 }
 
-/// The most a scratch reader asks the stream for at once. From 4 KiB on, glibc copies with
-/// `rep movsb` on Zen 3 and 4, which is up to thirty times slower when the target lies 1 to 15
-/// bytes after the source modulo 4096. The stream does the copy, so its source is not known.
-pub const SLICE: usize = 4032;
+/// The most a scratch reader asks the stream for at once. From 2,112 bytes on, glibc copies
+/// with `rep movsb` on Zen 3 and 4, which is up to thirty times slower when the target lies 1 to
+/// 16 bytes after the source modulo 4096. The stream does the copy, so its source is not known.
+pub const SLICE: usize = 2048;
 
 /// `receive_message` without an input buffer of its own. What arrives within one poll goes
 /// from the scratch buffer of the thread straight to the step. Only when the stream has to
