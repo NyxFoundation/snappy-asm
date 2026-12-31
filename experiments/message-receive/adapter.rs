@@ -147,6 +147,7 @@ fn shape(protocol: Protocol) -> (usize, usize) {
 unsafe extern "C" {
     pub fn prototype_receive_step(step: *mut receive::Step) -> u64;
     pub fn proved_crc_receive_step(step: *mut receive::Step) -> u64;
+    pub fn fast_decode_receive_step(step: *mut receive::Step) -> u64;
 }
 pub use receive::Native as Step;
 

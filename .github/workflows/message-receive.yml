@@ -8,7 +8,7 @@ on:
         default: ''
       candidates:
         description: Names from bench.rs
-        default: resumable-proved-crc
+        default: resumable-fast-decode
   pull_request:
     paths:
       - .github/workflows/message-receive.yml

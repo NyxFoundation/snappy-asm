@@ -51,11 +51,12 @@ const fn native(name: &'static str, crc: Crc, decode: Decode, lean: bool) -> Can
     Candidate { name, kind: Kind::Callback(Native { crc, decode, lean }) }
 }
 
-const CANDIDATES: [Candidate; 14] = [
+const CANDIDATES: [Candidate; 15] = [
     native("vector-slice32", Crc::Table, Decode::Vector, false),
     native("vector-crc32x3", Crc::Parallel, Decode::Vector, false),
     Candidate { name: "rust-one-pass", kind: Kind::OnePass },
     Candidate { name: "resumable", kind: Kind::Resumable(adapter::prototype_receive_step) },
+    Candidate { name: "resumable-fast-decode", kind: Kind::Resumable(adapter::fast_decode_receive_step) },
     Candidate { name: "resumable-proved-crc", kind: Kind::Resumable(adapter::proved_crc_receive_step) },
     native("vector-fold8", Crc::Fold8, Decode::Vector, false),
     native("merged-fold8", Crc::Fold8, Decode::Merged, true),

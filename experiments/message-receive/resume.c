@@ -26,7 +26,10 @@ typedef struct {
 _Static_assert(offsetof(Step, input) == 64 && offsetof(Step, decoder) == 96, "Rust Step layout");
 _Static_assert(sizeof(Step) == 352, "Rust Step size");
 
-extern uint64_t prototype_merged32(uint64_t *);
+#ifndef DECODER
+#define DECODER prototype_merged32
+#endif
+extern uint64_t DECODER(uint64_t *);
 extern uint32_t prototype_clmul_8_table(uint8_t *, const uint8_t *, size_t);
 extern uint32_t prototype_clmul_copy(uint8_t *, const uint8_t *, size_t);
 
@@ -123,7 +126,7 @@ static uint64_t body(Step *s) {
         s->decoder[11] = size;
         s->decoder[12] = (uintptr_t)target;
         s->decoder[13] = count;
-        if (prototype_merged32(s->decoder) != 0) return REJECTED;
+        if (DECODER(s->decoder) != 0) return REJECTED;
         actual = checksum(s->decoder, 0, target, count);
     } else actual = checksum(s->decoder, target, input, count);
     if (actual != expected) return REJECTED;
