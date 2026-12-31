@@ -144,11 +144,15 @@ fn shape(protocol: Protocol) -> (usize, usize) {
     }
 }
 
-unsafe extern "C" { fn prototype_receive_step(step: *mut receive::Step) -> u64; }
+unsafe extern "C" {
+    pub fn prototype_receive_step(step: *mut receive::Step) -> u64;
+    pub fn proved_crc_receive_step(step: *mut receive::Step) -> u64;
+}
+pub use receive::Native as Step;
 
 /// Verity's own response reader with only its framed-payload reader replaced: the same
 /// reads of the code and context, and for chunks the same loop to the end of the stream.
-pub async fn resumable<T: AsyncRead + Unpin>(io: &mut T, protocol: Protocol) -> io::Result<Response> {
+pub async fn resumable<T: AsyncRead + Unpin>(io: &mut T, protocol: Protocol, step: Step) -> io::Result<Response> {
     use futures::AsyncReadExt;
     let (cap, context) = shape(protocol);
     let failed = || io::Error::other("the experiment reads successful responses only");
@@ -156,7 +160,7 @@ pub async fn resumable<T: AsyncRead + Unpin>(io: &mut T, protocol: Protocol) -> 
         let mut code = [0; 1];
         io.read_exact(&mut code).await?;
         if code[0] != 0 { return Err(failed()); }
-        let payload = receive::receive_message(io, cap, prototype_receive_step).await?;
+        let payload = receive::receive_message(io, cap, step).await?;
         return response(protocol, [0; 4], payload);
     }
     let mut chunks = Vec::new();
@@ -166,7 +170,7 @@ pub async fn resumable<T: AsyncRead + Unpin>(io: &mut T, protocol: Protocol) -> 
         if code[0] != 0 { return Err(failed()); }
         let mut fork_digest = [0; 4];
         io.read_exact(&mut fork_digest).await?;
-        let payload = receive::receive_message(io, cap, prototype_receive_step).await?;
+        let payload = receive::receive_message(io, cap, step).await?;
         chunks.push(Chunk { fork_digest, payload });
     }
 }

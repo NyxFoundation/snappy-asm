@@ -55,12 +55,18 @@ def compile_objects(directory):
     subprocess.run([*flags, '-Wall', '-Wextra', '-Werror', '-c', str(HERE / 'message.c'), '-o', str(message)], check=True)
     resume = directory / 'resume.o'
     subprocess.run([*flags, '-Wall', '-Wextra', '-Werror', '-c', str(HERE / 'resume.c'), '-o', str(resume)], check=True)
+    proved = [directory / 'resume-proved-crc.o']
+    subprocess.run([*flags, '-Wall', '-Wextra', '-Werror', '-DPROVED_CRC', '-DSTEP=proved_crc_receive_step',
+                    '-c', str(HERE / 'resume.c'), '-o', str(proved[0])], check=True)
+    for name in ('masked-crc32c-clmul', 'copy-crc32c-clmul'):
+        proved.append(directory / (name + '.o'))
+        subprocess.run(['gcc', '-c', str(ROOT / f'asm/x86-64/generated/{name}.s'), '-o', str(proved[-1])], check=True)
     folded = []
     for name in ('crc-clmul', 'crc-wide'):
         folded.append(crc / (name + '.o'))
         subprocess.run([*flags, '-Wall', '-Wextra', '-Werror', '-I', str(crc), '-c',
                         str(HERE.parent / 'receive-speed' / (name + '.c')), '-o', str(folded[-1])], check=True)
-    return [*(decode / (name + '.o') for name in ('vector', 'merged32', 'shuffled32')), crc_object, *folded, message, resume]
+    return [*(decode / (name + '.o') for name in ('vector', 'merged32', 'shuffled32')), crc_object, *folded, message, resume, *proved]
 
 
 def main():

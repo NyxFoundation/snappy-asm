@@ -30,6 +30,28 @@ extern uint64_t prototype_merged32(uint64_t *);
 extern uint32_t prototype_clmul_8_table(uint8_t *, const uint8_t *, size_t);
 extern uint32_t prototype_clmul_copy(uint8_t *, const uint8_t *, size_t);
 
+#ifndef STEP
+#define STEP prototype_receive_step
+#endif
+#ifdef PROVED_CRC
+/* The proved entries, through their context. */
+extern uint64_t nyx_snappy_v1_masked_crc32c_clmul(uint64_t *);
+extern uint64_t nyx_snappy_v1_copy_crc32c_clmul(uint64_t *);
+static uint32_t checksum(uint64_t *context, uint8_t *out, const uint8_t *p, size_t n) {
+    context[10] = (uintptr_t)p;
+    context[11] = n;
+    context[12] = (uintptr_t)out;
+    if (out) nyx_snappy_v1_copy_crc32c_clmul(context);
+    else nyx_snappy_v1_masked_crc32c_clmul(context);
+    return (uint32_t)context[11];
+}
+#else
+static uint32_t checksum(uint64_t *context, uint8_t *out, const uint8_t *p, size_t n) {
+    (void)context;
+    return out ? prototype_clmul_copy(out, p, n) : prototype_clmul_8_table(0, p, n);
+}
+#endif
+
 static uint32_t le32(const uint8_t *p) {
     uint32_t n;
     __builtin_memcpy(&n, p, 4);
@@ -102,14 +124,14 @@ static uint64_t body(Step *s) {
         s->decoder[12] = (uintptr_t)target;
         s->decoder[13] = count;
         if (prototype_merged32(s->decoder) != 0) return REJECTED;
-        actual = prototype_clmul_8_table(0, target, count);
-    } else actual = prototype_clmul_copy(target, input, count);
+        actual = checksum(s->decoder, 0, target, count);
+    } else actual = checksum(s->decoder, target, input, count);
     if (actual != expected) return REJECTED;
     s->produced += count;
     return next(s);
 }
 
-uint64_t prototype_receive_step(Step *s) {
+uint64_t STEP(Step *s) {
     if (s->phase == LENGTH) return length(s);
     if (s->phase == HEADER) return header(s);
     return body(s);
