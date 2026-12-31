@@ -168,14 +168,19 @@ thread_local! {
     static SCRATCH: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
 }
 
+/// The most a scratch reader asks the stream for at once. From 4 KiB on, glibc copies with
+/// `rep movsb` on Zen 3 and 4, which is up to thirty times slower when the target lies 1 to 15
+/// bytes after the source modulo 4096. The stream does the copy, so its source is not known.
+pub const SLICE: usize = 4032;
+
 /// `receive_message` without an input buffer of its own. What arrives within one poll goes
 /// from the scratch buffer of the thread straight to the step. Only when the stream has to
 /// wait in the middle of a unit are its bytes kept, exactly those that have arrived.
-pub async fn receive_scratch<T: AsyncRead + Unpin>(io: &mut T, cap: usize, native: Native) -> io::Result<Vec<u8>> {
+pub async fn receive_scratch<T: AsyncRead + Unpin>(io: &mut T, cap: usize, native: Native, slice: usize) -> io::Result<Vec<u8>> {
     let (mut state, mut held, mut output) = (Carried::new(cap), Vec::new(), Vec::new());
     std::future::poll_fn(|cx| {
         let mut scratch = SCRATCH.take();
-        let result = poll_units(io, cx, &mut state, &mut held, &mut output, &mut scratch, cap, native);
+        let result = poll_units(io, cx, &mut state, &mut held, &mut output, &mut scratch, cap, native, slice);
         SCRATCH.set(scratch);
         result
     }).await?;
@@ -185,7 +190,7 @@ pub async fn receive_scratch<T: AsyncRead + Unpin>(io: &mut T, cap: usize, nativ
 #[allow(clippy::too_many_arguments)]
 fn poll_units<T: AsyncRead + Unpin>(
     io: &mut T, cx: &mut Context<'_>, state: &mut Carried, held: &mut Vec<u8>, output: &mut Vec<u8>,
-    scratch: &mut Vec<u8>, cap: usize, native: Native,
+    scratch: &mut Vec<u8>, cap: usize, native: Native, slice: usize,
 ) -> Poll<io::Result<()>> {
     loop {
         let count = state.need() as usize;
@@ -196,7 +201,7 @@ fn poll_units<T: AsyncRead + Unpin>(
         let left = count - held.len();
         let mut done = 0;
         while done < left {
-            match Pin::new(&mut *io).poll_read(cx, &mut scratch[done..left]) {
+            match Pin::new(&mut *io).poll_read(cx, &mut scratch[done..left.min(done.saturating_add(slice))]) {
                 Poll::Ready(Ok(0)) => return Poll::Ready(Err(io::ErrorKind::UnexpectedEof.into())),
                 Poll::Ready(Ok(read)) => done += read,
                 Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),

@@ -7,7 +7,7 @@ mod model;
 
 use std::{alloc::{GlobalAlloc, Layout, System}, cell::Cell, future::Future, io, pin::{Pin, pin}, task::{Context, Poll}};
 use futures::{AsyncRead, executor::block_on, task::noop_waker};
-use receive::{Native, receive_message, receive_scratch};
+use receive::{Native, SLICE, receive_message, receive_scratch};
 
 #[cfg(linked_step)]
 unsafe extern "C" {
@@ -30,7 +30,7 @@ enum Input { Own, Scratch }
 async fn receive_by(input: Input, stream: &mut Stream<'_>, cap: usize, native: Native) -> io::Result<Vec<u8>> {
     match input {
         Input::Own => receive_message(stream, cap, native).await,
-        Input::Scratch => receive_scratch(stream, cap, native).await,
+        Input::Scratch => receive_scratch(stream, cap, native, SLICE).await,
     }
 }
 
@@ -228,7 +228,7 @@ fn should_keep_messages_apart_when_a_read_receives_another() {
     impl AsyncRead for Nested<'_> {
         fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, out: &mut [u8]) -> Poll<io::Result<usize>> {
             let mut stream = Stream::new(self.other, 97, true);
-            let mut other = pin!(receive_scratch(&mut stream, 1 << 20, self.native));
+            let mut other = pin!(receive_scratch(&mut stream, 1 << 20, self.native, SLICE));
             // `block_on` refuses to run inside another one.
             let other = loop {
                 if let Poll::Ready(done) = other.as_mut().poll(cx) { break done.unwrap(); }
@@ -241,7 +241,7 @@ fn should_keep_messages_apart_when_a_read_receives_another() {
     let (wire, other) = (message(&data), message(&expected));
     for native in steps() {
         let mut stream = Nested { inner: Stream::new(&wire, 1000, true), other: &other, expected: &expected, native };
-        assert_eq!(block_on(receive_scratch(&mut stream, 1 << 20, native)).unwrap(), data);
+        assert_eq!(block_on(receive_scratch(&mut stream, 1 << 20, native, SLICE)).unwrap(), data);
     }
 }
 
@@ -250,5 +250,5 @@ fn should_be_send_while_waiting() {
     fn send<T: Send>(_: T) {}
     let mut stream = Stream::new(&[], 1, false);
     send(receive_message(&mut stream, 1, model::step));
-    send(receive_scratch(&mut stream, 1, model::step));
+    send(receive_scratch(&mut stream, 1, model::step, SLICE));
 }

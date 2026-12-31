@@ -163,13 +163,13 @@ unsafe extern "C" {
 }
 pub use receive::Native as Step;
 
-async fn one_message<T: AsyncRead + Unpin>(io: &mut T, cap: usize, step: Step, scratch: bool) -> io::Result<Vec<u8>> {
-    if scratch { receive::receive_scratch(io, cap, step).await } else { receive::receive_message(io, cap, step).await }
+async fn one_message<T: AsyncRead + Unpin>(io: &mut T, cap: usize, step: Step, scratch: usize) -> io::Result<Vec<u8>> {
+    if scratch != 0 { receive::receive_scratch(io, cap, step, scratch).await } else { receive::receive_message(io, cap, step).await }
 }
 
 /// Verity's own response reader with only its framed-payload reader replaced: the same
 /// reads of the code and context, and for chunks the same loop to the end of the stream.
-pub async fn resumable<T: AsyncRead + Unpin>(io: &mut T, protocol: Protocol, step: Step, scratch: bool) -> io::Result<Response> {
+pub async fn resumable<T: AsyncRead + Unpin>(io: &mut T, protocol: Protocol, step: Step, scratch: usize) -> io::Result<Response> {
     use futures::AsyncReadExt;
     let (cap, context) = shape(protocol);
     let failed = || io::Error::other("the experiment reads successful responses only");

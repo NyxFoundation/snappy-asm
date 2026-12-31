@@ -81,27 +81,28 @@ use adapter::{Crc, Decode, Native};
 struct Candidate { name: &'static str, kind: Kind }
 
 #[derive(Clone, Copy)]
-enum Kind { Callback(Native), OnePass, Resumable(adapter::Step, bool) }
+enum Kind { Callback(Native), OnePass, Resumable(adapter::Step, usize) }
 
 const fn native(name: &'static str, crc: Crc, decode: Decode, lean: bool) -> Candidate {
     Candidate { name, kind: Kind::Callback(Native { crc, decode, lean }) }
 }
 
-const CANDIDATES: [Candidate; 23] = [
+const CANDIDATES: [Candidate; 24] = [
     native("vector-slice32", Crc::Table, Decode::Vector, false),
     native("vector-crc32x3", Crc::Parallel, Decode::Vector, false),
     Candidate { name: "rust-one-pass", kind: Kind::OnePass },
-    Candidate { name: "resumable", kind: Kind::Resumable(adapter::prototype_receive_step, false) },
-    Candidate { name: "resumable-fast-decode", kind: Kind::Resumable(adapter::fast_decode_receive_step, false) },
-    Candidate { name: "scratch", kind: Kind::Resumable(adapter::fast_decode_receive_step, true) },
-    Candidate { name: "scratch-fold-only", kind: Kind::Resumable(adapter::fold_only_receive_step, true) },
-    Candidate { name: "pieces-2048", kind: Kind::Resumable(adapter::pieces_2048_receive_step, true) },
-    Candidate { name: "pieces-4096", kind: Kind::Resumable(adapter::pieces_4096_receive_step, true) },
-    Candidate { name: "pieces-8192", kind: Kind::Resumable(adapter::pieces_8192_receive_step, true) },
-    Candidate { name: "fold-only", kind: Kind::Resumable(adapter::fold_only_receive_step, false) },
-    Candidate { name: "scratch-short-tail", kind: Kind::Resumable(adapter::short_tail_receive_step, true) },
-    Candidate { name: "short-tail", kind: Kind::Resumable(adapter::short_tail_receive_step, false) },
-    Candidate { name: "resumable-proved-crc", kind: Kind::Resumable(adapter::proved_crc_receive_step, false) },
+    Candidate { name: "resumable", kind: Kind::Resumable(adapter::prototype_receive_step, 0) },
+    Candidate { name: "resumable-fast-decode", kind: Kind::Resumable(adapter::fast_decode_receive_step, 0) },
+    Candidate { name: "scratch", kind: Kind::Resumable(adapter::fast_decode_receive_step, usize::MAX) },
+    Candidate { name: "scratch-fold-only", kind: Kind::Resumable(adapter::fold_only_receive_step, usize::MAX) },
+    Candidate { name: "sliced", kind: Kind::Resumable(adapter::fold_only_receive_step, adapter::receive::SLICE) },
+    Candidate { name: "pieces-2048", kind: Kind::Resumable(adapter::pieces_2048_receive_step, usize::MAX) },
+    Candidate { name: "pieces-4096", kind: Kind::Resumable(adapter::pieces_4096_receive_step, usize::MAX) },
+    Candidate { name: "pieces-8192", kind: Kind::Resumable(adapter::pieces_8192_receive_step, usize::MAX) },
+    Candidate { name: "fold-only", kind: Kind::Resumable(adapter::fold_only_receive_step, 0) },
+    Candidate { name: "scratch-short-tail", kind: Kind::Resumable(adapter::short_tail_receive_step, usize::MAX) },
+    Candidate { name: "short-tail", kind: Kind::Resumable(adapter::short_tail_receive_step, 0) },
+    Candidate { name: "resumable-proved-crc", kind: Kind::Resumable(adapter::proved_crc_receive_step, 0) },
     native("vector-fold8", Crc::Fold8, Decode::Vector, false),
     native("merged-fold8", Crc::Fold8, Decode::Merged, true),
     native("merged-foldcopy", Crc::FoldCopy, Decode::Merged, true),

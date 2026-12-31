@@ -8,7 +8,7 @@ on:
         default: ''
       candidates:
         description: Names from bench.rs
-        default: resumable-fast-decode,scratch,fold-only,scratch-fold-only
+        default: resumable-fast-decode,scratch-fold-only,sliced
       input:
         description: cold, or warm to read each message into the cache before its clock starts
         default: cold
@@ -64,6 +64,8 @@ jobs:
         run: |
           gcc -O2 experiments/message-receive/alias.c asm/x86-64/generated/copy-crc32c-clmul.s -o "$RUNNER_TEMP/alias"
           for round in 1 2 3; do taskset -c 0 "$RUNNER_TEMP/alias"; done
+          gcc -O2 -fno-builtin experiments/message-receive/copy-placement.c -o "$RUNNER_TEMP/copy-placement"
+          taskset -c 0 "$RUNNER_TEMP/copy-placement"
       - name: Trace where one message spends its time
         if: steps.cpu.outputs.wanted == 'true' && inputs.placement_only
         env:
