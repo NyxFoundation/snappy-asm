@@ -55,7 +55,7 @@ fn protocol(kind: &str) -> Protocol {
 }
 
 fn reference(bytes: &[u8], kind: Protocol, fragment: usize) -> std::io::Result<Response> {
-    let mut reader = adapter::Reader { cursor: futures::io::Cursor::new(bytes), fragment, waits: waits(), dry: false };
+    let mut reader = adapter::Reader { cursor: futures::io::Cursor::new(bytes), fragment, waits: waits(), waited: false, arrived: 0 };
     block_on(Codec.read_response(&kind, &mut reader))
 }
 
@@ -130,7 +130,7 @@ impl Candidate {
             Kind::Callback(native) => adapter::receive(bytes, kind, fragment, native),
             Kind::OnePass => adapter::one_pass(bytes, kind, fragment),
             Kind::Resumable(step, scratch) => {
-                let mut reader = adapter::Reader { cursor: futures::io::Cursor::new(bytes), fragment, waits: waits(), dry: false };
+                let mut reader = adapter::Reader { cursor: futures::io::Cursor::new(bytes), fragment, waits: waits(), waited: false, arrived: 0 };
                 let response = block_on(adapter::resumable(&mut reader, kind, step, scratch))?;
                 Ok((response, reader.cursor.position() as usize))
             }

@@ -55,26 +55,30 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// Gives at most `chunk` bytes at a time, pends before each when `pending`, and stops for
-/// good at `stall`.
-struct Stream<'a> { data: &'a [u8], at: usize, chunk: usize, pending: bool, ready: bool, stall: usize }
+/// Bytes arrive `chunk` at a time. When `pending`, the stream waits once each time it has given
+/// out what arrived, which need not be where a unit ends. It stops for good at `stall`.
+struct Stream<'a> { data: &'a [u8], at: usize, chunk: usize, pending: bool, ready: bool, arrived: usize, stall: usize }
 
 impl<'a> Stream<'a> {
     fn new(data: &'a [u8], chunk: usize, pending: bool) -> Self {
-        Self { data, at: 0, chunk, pending, ready: false, stall: usize::MAX }
+        Self { data, at: 0, chunk, pending, ready: false, arrived: 0, stall: usize::MAX }
     }
 }
 
 impl AsyncRead for Stream<'_> {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, out: &mut [u8]) -> Poll<io::Result<usize>> {
         if self.at == self.stall { return Poll::Pending; }
-        if self.pending && !self.ready {
-            self.ready = true;
-            cx.waker().wake_by_ref();
-            return Poll::Pending;
+        if self.arrived == 0 {
+            if self.pending && !self.ready {
+                self.ready = true;
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            self.ready = false;
+            self.arrived = self.chunk;
         }
-        self.ready = false;
-        let count = out.len().min(self.chunk).min(self.data.len() - self.at).min(self.stall - self.at);
+        let count = out.len().min(self.arrived).min(self.data.len() - self.at).min(self.stall - self.at);
+        self.arrived -= count;
         out[..count].copy_from_slice(&self.data[self.at..self.at + count]);
         self.at += count;
         Poll::Ready(Ok(count))
@@ -118,7 +122,7 @@ fn should_return_the_message_and_leave_the_next_when_reads_are_split_and_pending
         let end = wire.len();
         wire.extend(b"NEXT");
         for (input, native) in ways() {
-            for (chunk, pending) in [(usize::MAX, false), (4096, true), (if cfg!(miri) { 997 } else { 1 }, true)] {
+            for (chunk, pending) in [(usize::MAX, false), (4096, true), (70_001, true), (if cfg!(miri) { 997 } else { 1 }, true)] {
                 let mut stream = Stream::new(&wire, chunk, pending);
                 assert_eq!(block_on(receive_by(input, &mut stream, 1 << 20, native)).unwrap(), data);
                 assert_eq!(stream.at, end);
@@ -180,7 +184,10 @@ fn should_hold_only_what_arrived_when_the_peer_stalls_anywhere() {
             let verified = verified_before(&wire, stall);
             let bound = match input {
                 Input::Own => (2 * stall).clamp(8192, 76_490),
-                Input::Scratch => 2 * waiting(&wire, stall),
+                Input::Scratch => match waiting(&wire, stall) {
+                    0 => 0,
+                    arrived => (2 * arrived).max(SLICE).max(if pending { largest_before(&wire, stall) } else { 0 }),
+                },
             };
             assert!(held <= bound + (2 * verified).min(size), "{held} bytes held at {stall}, {verified} verified");
             drop(future);
@@ -204,6 +211,18 @@ fn verified_before(wire: &[u8], end: usize) -> usize {
         at += 4 + size;
     }
     total
+}
+
+/// The largest frame body that is complete within the first `end` bytes.
+fn largest_before(wire: &[u8], end: usize) -> usize {
+    let (mut at, mut largest) = (wire.iter().position(|byte| *byte < 128).unwrap() + 1, 0);
+    while at + 4 <= wire.len() {
+        let size = usize::from(wire[at + 1]) | usize::from(wire[at + 2]) << 8 | usize::from(wire[at + 3]) << 16;
+        at += 4 + size;
+        if at > end { break; }
+        largest = largest.max(size);
+    }
+    largest
 }
 
 /// The bytes of the unit that `end` cuts.

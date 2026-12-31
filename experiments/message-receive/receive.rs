@@ -177,7 +177,7 @@ pub const SLICE: usize = 2048;
 /// from the scratch buffer of the thread straight to the step. Only when the stream has to
 /// wait in the middle of a unit are its bytes kept, exactly those that have arrived.
 pub async fn receive_scratch<T: AsyncRead + Unpin>(io: &mut T, cap: usize, native: Native, slice: usize) -> io::Result<Vec<u8>> {
-    let (mut state, mut held, mut output) = (Carried::new(cap), Vec::new(), Vec::new());
+    let (mut state, mut held, mut output) = (Carried::new(cap), Held::default(), Vec::new());
     std::future::poll_fn(|cx| {
         let mut scratch = SCRATCH.take();
         let result = poll_units(io, cx, &mut state, &mut held, &mut output, &mut scratch, cap, native, slice);
@@ -187,9 +187,35 @@ pub async fn receive_scratch<T: AsyncRead + Unpin>(io: &mut T, cap: usize, nativ
     Ok(output)
 }
 
+/// The bytes of a unit that had to wait: `filled` of them have arrived, and the rest of `bytes`
+/// is cleared room, at most as much again or as much as an earlier unit needed.
+#[derive(Default)]
+struct Held { bytes: Vec<u8>, filled: usize }
+
+impl Held {
+    fn keep(&mut self, arrived: &[u8], count: usize) -> io::Result<()> {
+        self.grow(arrived.len(), count)?;
+        self.bytes[..arrived.len()].copy_from_slice(arrived);
+        self.filled = arrived.len();
+        Ok(())
+    }
+
+    fn room(&mut self, count: usize) -> io::Result<()> {
+        if self.filled == self.bytes.len() { self.grow(self.filled, count) } else { Ok(()) }
+    }
+
+    /// Room for twice what has arrived, within the unit.
+    fn grow(&mut self, arrived: usize, count: usize) -> io::Result<()> {
+        let length = arrived.saturating_mul(2).max(SLICE).min(count);
+        self.bytes.try_reserve_exact(length - self.bytes.len()).map_err(io::Error::other)?;
+        self.bytes.resize(length, 0);
+        Ok(())
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn poll_units<T: AsyncRead + Unpin>(
-    io: &mut T, cx: &mut Context<'_>, state: &mut Carried, held: &mut Vec<u8>, output: &mut Vec<u8>,
+    io: &mut T, cx: &mut Context<'_>, state: &mut Carried, held: &mut Held, output: &mut Vec<u8>,
     scratch: &mut Vec<u8>, cap: usize, native: Native, slice: usize,
 ) -> Poll<io::Result<()>> {
     loop {
@@ -197,27 +223,41 @@ fn poll_units<T: AsyncRead + Unpin>(
         if count == 0 || count > MAX_BODY {
             return Poll::Ready(Err(invalid("native receive broke its contract")));
         }
-        if scratch.len() < count { scratch.resize(count, 0); }
-        let left = count - held.len();
-        let mut done = 0;
-        while done < left {
-            match Pin::new(&mut *io).poll_read(cx, &mut scratch[done..left.min(done.saturating_add(slice))]) {
-                Poll::Ready(Ok(0)) => return Poll::Ready(Err(io::ErrorKind::UnexpectedEof.into())),
-                Poll::Ready(Ok(read)) => done += read,
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Pending => {
-                    held.extend_from_slice(&scratch[..done]);
-                    return Poll::Pending;
+        // Units are collected in the scratch buffer until one has to wait in its middle. From then
+        // on `held` is used, and given back when the stream waits between two units.
+        if held.bytes.is_empty() {
+            if scratch.len() < count { scratch.resize(count, 0); }
+            let mut done = 0;
+            while done < count {
+                match Pin::new(&mut *io).poll_read(cx, &mut scratch[done..count.min(done.saturating_add(slice))]) {
+                    Poll::Ready(Ok(0)) => return Poll::Ready(Err(io::ErrorKind::UnexpectedEof.into())),
+                    Poll::Ready(Ok(read)) => done += read,
+                    Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+                    Poll::Pending if done == 0 => return Poll::Pending,
+                    Poll::Pending => {
+                        held.keep(&scratch[..done], count)?;
+                        return Poll::Pending;
+                    }
+                }
+            }
+        } else {
+            while held.filled < count {
+                held.room(count)?;
+                let end = count.min(held.bytes.len()).min(held.filled.saturating_add(slice));
+                match Pin::new(&mut *io).poll_read(cx, &mut held.bytes[held.filled..end]) {
+                    Poll::Ready(Ok(0)) => return Poll::Ready(Err(io::ErrorKind::UnexpectedEof.into())),
+                    Poll::Ready(Ok(read)) => held.filled += read,
+                    Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+                    Poll::Pending => {
+                        if held.filled == 0 { *held = Held::default(); }
+                        return Poll::Pending;
+                    }
                 }
             }
         }
-        let input = if held.is_empty() { &scratch[..count] } else {
-            held.extend_from_slice(&scratch[..left]);
-            &held[..]
-        };
+        let input = if held.bytes.is_empty() { &scratch[..count] } else { &held.bytes[..count] };
         let status = advance(state, native, input, output, cap)?;
-        // Not `clear`: a finished unit must not leave its room with a waiting stream.
-        *held = Vec::new();
+        held.filled = 0;
         if status == DONE { return Poll::Ready(Ok(())); }
     }
 }

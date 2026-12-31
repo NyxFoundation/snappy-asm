@@ -8,19 +8,25 @@ use verity_p2p::beacon::{Chunk, MetaData, Protocol, Response, Status};
 pub struct Reader<'a> {
     pub cursor: Cursor<&'a [u8]>,
     pub fragment: usize,
-    /// Wait once before every read after the first, as a stream does that has run dry.
+    /// Bytes arrive `fragment` at a time, and the stream waits once when it has given out what
+    /// arrived. How the receiver splits its reads does not change how often it waits.
     pub waits: bool,
-    pub dry: bool,
+    pub waited: bool,
+    pub arrived: usize,
 }
 
 impl AsyncRead for Reader<'_> {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, out: &mut [u8]) -> Poll<io::Result<usize>> {
-        if self.waits {
-            self.dry = !self.dry;
-            if !self.dry { cx.waker().wake_by_ref(); return Poll::Pending; }
+        if self.waits && self.arrived == 0 {
+            self.waited = !self.waited;
+            if self.waited { cx.waker().wake_by_ref(); return Poll::Pending; }
+            self.arrived = self.fragment;
         }
-        let count = self.fragment.min(out.len());
-        Pin::new(&mut self.cursor).poll_read(cx, &mut out[..count])
+        let limit = if self.waits { self.arrived } else { self.fragment };
+        let count = limit.min(out.len());
+        let read = Pin::new(&mut self.cursor).poll_read(cx, &mut out[..count]);
+        if let Poll::Ready(Ok(read)) = read { self.arrived = self.arrived.saturating_sub(read); }
+        read
     }
 }
 
@@ -209,7 +215,7 @@ fn response(protocol: Protocol, digest: [u8; 4], mut payload: Vec<u8>) -> io::Re
 /// The codec reads once more after a chunk, to find the end of the stream.
 pub fn end_probe(bytes: &[u8], consumed: usize, protocol: Protocol) {
     if shape(protocol).1 == 0 { return; }
-    let mut reader = Reader { cursor: Cursor::new(&bytes[consumed..]), fragment: 1, waits: false, dry: false };
+    let mut reader = Reader { cursor: Cursor::new(&bytes[consumed..]), fragment: 1, waits: false, waited: false, arrived: 0 };
     let waker = futures::task::noop_waker();
     let result = Pin::new(&mut reader).poll_read(&mut Context::from_waker(&waker), &mut [0]);
     assert!(matches!(std::hint::black_box(result), Poll::Ready(Ok(0))));
@@ -229,7 +235,7 @@ fn serial_crc(data: &[u8]) -> u32 {
 /// frames twice from the gain of the native entry.
 pub fn one_pass(bytes: &[u8], protocol: Protocol, fragment: usize) -> io::Result<(Response, usize)> {
     let invalid = || io::Error::from(io::ErrorKind::InvalidData);
-    let mut state = State { reader: Reader { cursor: Cursor::new(bytes), fragment, waits: false, dry: false },
+    let mut state = State { reader: Reader { cursor: Cursor::new(bytes), fragment, waits: false, waited: false, arrived: 0 },
         body: Vec::new(), output: Vec::new(), high_body: 0, high_output: 0, pending: 0 };
     let opaque = (&raw mut state).cast::<c_void>();
     let take = |count: usize| -> io::Result<&[u8]> {
@@ -278,7 +284,7 @@ pub fn one_pass(bytes: &[u8], protocol: Protocol, fragment: usize) -> io::Result
 }
 
 pub fn receive(bytes: &[u8], protocol: Protocol, fragment: usize, native: Native) -> io::Result<(Response, usize)> {
-    let mut state = State { reader: Reader { cursor: Cursor::new(bytes), fragment, waits: false, dry: false },
+    let mut state = State { reader: Reader { cursor: Cursor::new(bytes), fragment, waits: false, waited: false, arrived: 0 },
         body: Vec::new(), output: Vec::new(), high_body: 0, high_output: 0, pending: 0 };
     let (cap, context) = shape(protocol);
     let mut message = Message { opaque: (&raw mut state).cast(),
