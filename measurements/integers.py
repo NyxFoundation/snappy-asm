@@ -56,6 +56,8 @@ def cases():
 
 
 def measure(binaries, output):
+    affinity = min(os.sched_getaffinity(0))
+    os.sched_setaffinity(0, {affinity})
     processes = {name: subprocess.Popen([str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        text=True, bufsize=1) for name, binary in binaries.items()}
     rows = []
@@ -71,7 +73,7 @@ def measure(binaries, output):
                     order.reverse()
                 for name in order:
                     process = processes[name]
-                    process.stdin.write(f"{index} {operation} {calls}\n")
+                    process.stdin.write(f"{index} {operation} {calls} {trial * calls}\n")
                     process.stdin.flush()
                     case_name, time = process.stdout.readline().split()
                     if trial >= 8:
@@ -87,7 +89,7 @@ def measure(binaries, output):
         for process in processes.values():
             process.stdin.close()
             process.wait(timeout=20)
-    report = {"cpu": cpu(), "revisions": REVISIONS, "rustc": subprocess.check_output(
+    report = {"cpu": cpu(), "affinity": affinity, "revisions": REVISIONS, "rustc": subprocess.check_output(
         ["rustc", "+1.97.1", "--version"], text=True).strip(), "sampling": "100 alternating three-way samples after 8 warmups",
         "scope": "public req/resp codec with immediate in-memory async I/O; transport scheduling excluded",
         "acceptance": "every whole-path ratio >= 1.0", "accepted": all(r["path_accepted"] is not False for r in rows), "rows": rows}

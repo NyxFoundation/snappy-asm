@@ -15,8 +15,11 @@ stream excludes TCP/QUIC scheduling and network latency. Those layers are not
 claimed as measured here. Valid whole-path payloads use 1–4 byte length prefixes;
 5–10 byte u64 values exceed the protocol cap and are measured only as integers.
 
-Each case rotates/reverses the three processes, warms up eight times and keeps
-100 samples. Minimum and median nanoseconds and every raw sample are retained.
+Each case pins the three processes to the same available CPU, rotates/reverses
+their measurement order, warms up eight times and keeps 100 samples. The block
+offset advances between samples even when a batch contains fewer than 64 calls;
+large cases must not repeatedly train on just the first two blocks. Minimum and
+median nanoseconds and every raw sample are retained.
 Acceptance is **every whole-path ratio >= 1.0**, separately for decode-only and
 decode+encode; a JSON `accepted: false` is an actual unmet condition, never a
 claim that the change is fast enough. The CI collection job completes even for

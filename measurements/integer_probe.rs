@@ -96,7 +96,13 @@ fn path_case(size: usize, repeat: bool, request: bool) -> Case {
         name: format!(
             "{}-{size}-{}",
             if request { "request" } else { "response" },
-            if repeat { "repeat" } else { "random" }
+            if request {
+                "status"
+            } else if repeat {
+                "repeat"
+            } else {
+                "random"
+            }
         ),
         values: vec![],
         wires,
@@ -174,10 +180,11 @@ fn main() {
         let fields: Vec<_> = command.split_whitespace().collect();
         let case = &cases[fields[0].parse::<usize>().unwrap()];
         let calls = fields[2].parse::<usize>().unwrap();
+        let offset = fields[3].parse::<usize>().unwrap();
         let mut buffer = Vec::with_capacity(10);
         let start = Instant::now();
         for index in 0..calls {
-            operation(case, fields[1], index, &mut buffer);
+            operation(case, fields[1], offset + index, &mut buffer);
         }
         let nanos = start.elapsed().as_nanos() as f64 / calls as f64;
         println!("{} {nanos}", case.name);

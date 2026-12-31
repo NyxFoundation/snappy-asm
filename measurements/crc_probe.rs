@@ -39,7 +39,7 @@ fn main() {
                 let call = black_box(functions[index]);
                 let start = Instant::now();
                 for n in 0..calls {
-                    black_box(call(black_box(&data[n % 64])));
+                    black_box(call(black_box(&data[(trial * calls + n) % 64])));
                 }
                 if trial >= 8 {
                     times[index].push(start.elapsed().as_nanos() as f64 / calls as f64);

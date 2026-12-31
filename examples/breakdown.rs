@@ -101,7 +101,7 @@ fn samples(data: &[Vec<u8>], wires: &[Vec<u8>], output: &mut [u8]) -> Vec<Vec<f6
             };
             let start = Instant::now();
             for call in 0..calls {
-                let n = call % 64;
+                let n = (trial * calls + call) % 64;
                 operation(
                     NAMES[index],
                     black_box(&data[n]),
