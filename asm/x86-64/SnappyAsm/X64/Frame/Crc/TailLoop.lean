@@ -7,8 +7,8 @@ open Kraken (WellFormedLayout)
 open SnappyAsm.Spec Std.ExtHashMap
 
 section
-variable [WellFormedLayout program]
-local notation "exe" => Kraken.Program.toExecutable program
+variable [WellFormedLayout tableProgram]
+local notation "exe" => Kraken.Program.toExecutable tableProgram
 
 theorem tail_loop_exec (B : List UInt8) (p table : BitVec 64) (R : Mem 64 → Prop)
     (s : MachineData) (c : BitVec 32) (hl : B.length < 2 ^ 64)
@@ -16,8 +16,8 @@ theorem tail_loop_exec (B : List UInt8) (p table : BitVec 64) (R : Mem 64 → Pr
     (hsi : s.regs.rsi.toBitVec = p) (hn : s.regs.r11.toBitVec = .ofNat 64 B.length)
     (hc : s.regs.r10.toBitVec = c.zeroExtend 64) (hp : s.regs.r8.toBitVec = table) :
     Eventually (step1 exe)
-      (fun st => loopSaved st.data = loopSaved s ∧ st.pc = (exe).addrOf 75 ∧
-        st.data.regs.r10.toBitVec = (crcBytes c B).zeroExtend 64) ⟨s, (exe).addrOf 64⟩ := by
+      (fun st => loopSaved st.data = loopSaved s ∧ st.pc = (exe).addrOf 71 ∧
+        st.data.regs.r10.toBitVec = (crcBytes c B).zeroExtend 64) ⟨s, (exe).addrOf 60⟩ := by
   induction B generalizing p R s c with
   | nil =>
     refine eventually_weaken _ _ _ _ ?_ (tail_gate_exec s _ hn)

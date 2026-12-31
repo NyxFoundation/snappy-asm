@@ -35,7 +35,7 @@ def reference_sources():
     return directory / "src"
 
 
-def compile_benchmark(cc, directory, source):
+def compile_benchmark(cc, directory, source, program="benchmark.rs", entries=("masked-crc32c",)):
     build = subprocess.run(["cargo", "+1.97.1", "build", "--locked", "--release", "--message-format=json",
                             "--manifest-path", str(MANIFEST)], capture_output=True, text=True, check=True)
     messages = [json.loads(line) for line in build.stdout.splitlines() if line.startswith("{")]
@@ -46,21 +46,38 @@ def compile_benchmark(cc, directory, source):
         f"#[path = {json.dumps(str(source / (name + '.rs')))}] mod {name};"
         for name in ("bytes", "crc32_table"))
     prefix += f"\nmod reference {{ include!({json.dumps(str(source / 'crc32.rs'))});\n"
-    prefix += "pub fn software(bytes: &[u8]) -> u32 { CheckSummer { sse42: false }.crc32c_masked(bytes) } }\n"
-    rust.write_text(prefix + (ROOT / "tests/x86-64/benchmark.rs").read_text())
-    obj, binary = directory / "crc.o", directory / "benchmark"
-    subprocess.run([cc, "-c", str(ROOT / "asm/x86-64/generated/masked-crc32c.s"), "-o", str(obj)], check=True)
-    subprocess.run(["rustc", "+1.97.1", "--edition=2021", "-O", str(rust), "-C", f"link-arg={obj}",
+    prefix += "pub fn software(bytes: &[u8]) -> u32 { CheckSummer { sse42: false }.crc32c_masked(bytes) }\n"
+    prefix += "pub fn automatic(bytes: &[u8]) -> u32 { CheckSummer::new().crc32c_masked(bytes) } }\n"
+    rust.write_text(prefix + (ROOT / "tests/x86-64" / program).read_text())
+    binary, objects = directory / "benchmark", []
+    for entry in entries:
+        obj = directory / f"{entry}.o"
+        subprocess.run([cc, "-c", str(ROOT / f"asm/x86-64/generated/{entry}.s"), "-o", str(obj)], check=True)
+        objects += ["-C", f"link-arg={obj}"]
+    subprocess.run(["rustc", "+1.97.1", "--edition=2021", "-O", str(rust), *objects,
                     "-o", str(binary)], env=dict(os.environ, OUT_DIR=output), check=True)
     return binary
+
+
+def folding(cc, source):
+    entries = ("masked-crc32c", "masked-crc32c-clmul", "copy-crc32c-clmul")
+    with tempfile.TemporaryDirectory(prefix="snappy-fold-bench-") as directory:
+        binary = compile_benchmark(cc, Path(directory), source, "fold_benchmark.rs", entries)
+        print("| Bytes | snap ns | Folding | Table | memcpy + snap ns | Copying |")
+        print("| ---: | ---: | ---: | ---: | ---: | ---: |", flush=True)
+        subprocess.run([str(binary)], check=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", choices=("gcc", "clang"), default="gcc")
     parser.add_argument("--require-ratio", type=float, default=0.5)
+    parser.add_argument("--folding", action="store_true",
+                        help="print the folding entries beside snap with SSE4.2, length by length; no gate")
     args = parser.parse_args()
     source = reference_sources()
+    if args.folding:
+        return folding(args.cc, source)
     with tempfile.TemporaryDirectory(prefix="snappy-bench-") as directory:
         binary = compile_benchmark(args.cc, Path(directory), source)
         result = subprocess.check_output([str(binary)], text=True)

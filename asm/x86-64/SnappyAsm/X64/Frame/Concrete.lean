@@ -21,10 +21,13 @@ theorem data_size (b : ByteArray) [Layout ([.byteArray b] : Program)] :
 instance crcLayout : WellFormedLayout Crc.program where
   toLayout := unitLayout Crc.program
   no_overflow := by
-    rw [Crc.program, Kraken.Program.size_append]
-    rw [data_size]
+    rw [show Kraken.Program.size Crc.program (layout := unitLayout Crc.program) =
+      Kraken.Program.size (Crc.code ++ [.byteArray ⟨crcTableBytes.toArray⟩])
+        (layout := unitLayout _) by rw [Crc.program_code]]
+    rw [Kraken.Program.size_append, data_size]
     have codeSize : @Kraken.Program.size _ _ Crc.code
-        ((unitLayout Crc.program).take Crc.code) = 87 := by rfl
+        ((unitLayout (Crc.code ++ [.byteArray ⟨crcTableBytes.toArray⟩])).take Crc.code) = 87 := by
+      rfl
     rw [codeSize]
     simp only [ByteArray.size, List.size_toArray, crcTableBytes_length]
     decide

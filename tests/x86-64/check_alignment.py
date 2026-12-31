@@ -37,6 +37,28 @@ def reject(check, *args):
     raise AssertionError("alignment negative control survived")
 
 
+def new_entries():
+    """Entries released after the baseline; their bytes are the emitter's alone."""
+    released = json.loads((ROOT / "asm/x86-64/generated/manifest.json").read_text())
+    old = json.loads(baseline("asm/x86-64/generated/manifest.json"))
+    return sorted(path for path in released if path.endswith(".s") and path not in old)
+
+
+def check_new(cc, directory):
+    names = []
+    for path in new_entries():
+        source = (ROOT / path).read_bytes()
+        assert source.count(DIRECTIVE) == 1, "expected exactly one entry alignment"
+        names.extend(name.decode() for name in re.findall(rb"^\.globl (nyx_snappy_v1_\w+)$", source, re.M))
+    assert len(names) == len(new_entries())
+    binary = directory / f"{cc}-new.so"
+    subprocess.run([cc, "-fPIC", "-shared", *(str(ROOT / path) for path in new_entries()),
+                    "-o", str(binary)], check=True)
+    for name in names:
+        aligned(Elf(binary).symbol(name).value)
+    return len(names)
+
+
 def body(elf, name):
     symbol = elf.symbol(name)
     offset = elf.offset(symbol)
@@ -106,6 +128,8 @@ def main():
         for padding in (0, 1, 17, 63):
             for mode in ("pie", "shared"):
                 check_link(args.cc, Path(directory), padding, mode)
+        added = check_new(args.cc, Path(directory))
+    print(f"{args.cc}: {added} newer entries are 64-byte aligned")
     print(f"{args.cc}: five 64-byte-aligned entries; identical function/table bytes to {BASELINE}; "
           "four prefix sizes, PIE/DSO/runtime and missing-alignment/changed-byte controls pass")
 

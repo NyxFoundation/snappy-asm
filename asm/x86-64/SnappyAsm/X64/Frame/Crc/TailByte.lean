@@ -30,8 +30,8 @@ theorem tail_arithmetic (c : BitVec 32) (b : UInt8) :
   exact (crcBits_byte (c ^^^ b.toBitVec.zeroExtend 32)).symm
 
 section
-variable [WellFormedLayout program]
-local notation "exe" => Kraken.Program.toExecutable program
+variable [WellFormedLayout tableProgram]
+local notation "exe" => Kraken.Program.toExecutable tableProgram
 
 theorem tail_byte_exec (s : MachineData) (c : BitVec 32) (b : UInt8) (B : List UInt8)
     (p table : BitVec 64) (R : Mem 64 → Prop) (hl : B.length + 1 ≤ 2 ^ 64)
@@ -39,9 +39,9 @@ theorem tail_byte_exec (s : MachineData) (c : BitVec 32) (b : UInt8) (B : List U
     (hsi : s.regs.rsi.toBitVec = p) (hp : s.regs.r8.toBitVec = table)
     (hc : s.regs.r10.toBitVec = c.zeroExtend 64) :
     Eventually (step1 exe)
-      (fun st => workSaved st.data = workSaved s ∧ st.pc = (exe).addrOf 72 ∧
+      (fun st => workSaved st.data = workSaved s ∧ st.pc = (exe).addrOf 68 ∧
         st.data.regs.r10.toBitVec = (crcByte c b).zeroExtend 64)
-      ⟨s, (exe).addrOf 67⟩ := by
+      ⟨s, (exe).addrOf 63⟩ := by
   refine load_byte_step 0 rfl hm (by simp) hl ?_ ?_
   · change s.regs.rsi.toBitVec + 0#64 = p + 0#64; rw [hsi]
   refine xor_step rfl ?_

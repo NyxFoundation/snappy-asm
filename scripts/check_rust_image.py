@@ -17,6 +17,10 @@ from check_alignment import aligned, body, equal_body
 from check_table_image import Elf
 
 
+TABLES = [f"asm/x86-64/generated/{name}.s"
+          for name in ("masked-crc32c", "masked-crc32c-clmul", "copy-crc32c-clmul")]
+
+
 def committed(path):
     return subprocess.check_output(["git", "show", f"HEAD:{path}"], cwd=ROOT)
 
@@ -53,18 +57,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     args = parser.parse_args()
-    source = committed("asm/x86-64/generated/masked-crc32c.s").decode()
-    tables = re.findall(r"^\.type (\w+), @object$", source, re.M)
-    function = re.findall(r"^\.globl (\w+)$", source, re.M)[0]
-    assert len(tables) == 1
-    expected = bytes(int(value.strip()) for line in source.splitlines()
-                     if line.startswith(".byte ") for value in line[6:].split(","))
     with tempfile.TemporaryDirectory(prefix="snappy-rust-image-") as directory:
         image = Path(directory) / "consumer"
         shutil.copyfile(args.image, image)
         check_instructions(image, Path(directory))
-        check_image(image, (function, tables[0]), expected)
-    print("Cargo-linked table, read-only placement, RIP address, relocations and mutation pass")
+        for path in TABLES:
+            source = committed(path).decode()
+            table, = re.findall(r"^\.type (\w+), @object$", source, re.M)
+            function = re.findall(r"^\.globl (\w+)$", source, re.M)[0]
+            expected = bytes(int(value.strip()) for line in source.splitlines()
+                             if line.startswith(".byte ") for value in line[6:].split(","))
+            check_image(image, (function, table), expected)
+    print(f"{len(TABLES)} Cargo-linked tables, read-only placement, RIP address, relocations and mutation pass")
 
 
 if __name__ == "__main__":

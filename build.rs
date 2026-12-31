@@ -8,6 +8,8 @@ fn main() {
         "asm/x86-64/generated/read-u24.s",
         "asm/x86-64/generated/write-u24.s",
         "asm/x86-64/generated/masked-crc32c.s",
+        "asm/x86-64/generated/masked-crc32c-clmul.s",
+        "asm/x86-64/generated/copy-crc32c-clmul.s",
         "asm/x86-64/generated/block-length.s",
         "asm/x86-64/generated/decompress-block.s",
     ];
