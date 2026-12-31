@@ -43,7 +43,8 @@ def main():
     run(['python3', HERE / 'build.py', output / 'decode'], output / 'decode-build.log')
     run(['python3', HERE / 'guards.py', output / 'decode/decoders.so'], output / 'guards.log')
     run(['python3', HERE / 'build_crc.py', output / 'crc'], output / 'crc-build.log')
-    env = dict(os.environ, TRIALS='160', CANDIDATES='proved,fast_table,rep,period')
+    run(['python3', HERE / 'inventory.py', output], output / 'instruction-inventory.log')
+    env = dict(os.environ, TRIALS='160', CANDIDATES='proved,vector')
     for round in range(2):
         run([output / 'decode/probe', source / 'testdata'], output / f'raw-{round}.jsonl', env)
         run([output / 'crc/crc-probe'], output / f'crc-{round}.jsonl')

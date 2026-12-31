@@ -76,7 +76,7 @@ def main():
     directory.mkdir(parents=True, exist_ok=True)
     generate(directory)
     obj = directory / 'crc-prototypes.o'
-    subprocess.run(['gcc', '-O3', '-march=x86-64', '-fno-tree-vectorize', '-fno-tree-slp-vectorize',
+    subprocess.run(['gcc', '-O3', '-march=x86-64', '-fcf-protection=none', '-fno-tree-vectorize', '-fno-tree-slp-vectorize',
                     '-I', str(directory), '-c', str(HERE / 'crc.c'), '-o', str(obj)], check=True)
     proved = directory / 'crc-proved.o'
     subprocess.run(['gcc', '-c', str(ROOT / 'asm/x86-64/generated/masked-crc32c.s'), '-o', str(proved)], check=True)

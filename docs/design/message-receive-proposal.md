@@ -15,6 +15,15 @@ The public Rust adapter should expose one async `receive_message` operation;
 libp2p versions, SSZ decoding and protocol-specific response/context headers
 remain outside the shared crate. Both Verity branches can use the same crate.
 
+Recommended ownership: keep Snappy block/CRC primitives and the reusable frame
+adapter in snappy-asm; place the protocol-level u64-prefix/message composition in
+p2p-asm, importing pinned SnappyAsm proofs and linking its Cargo git dependency.
+The existing varint proofs can be reused internally without a Rust FFI crossing
+for each integer. Both proof dependencies must agree on the Kraken/toolchain pin,
+and the consumer must compare the complete linked entry and all imported code
+against their proved outputs. This is a proposed boundary, not a change to either
+repository's current public API; no second assembly/checksum copy is needed.
+
 ## Input, progress and ownership
 
 The native engine should own the parsing state for all four layers. Each call

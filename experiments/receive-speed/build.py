@@ -28,13 +28,13 @@ def objects(directory, cc):
     output = []
     flags = ['-O3', '-march=x86-64', '-fno-tree-vectorize', '-fno-tree-slp-vectorize',
              '-fno-tree-loop-distribute-patterns', '-fno-jump-tables', '-fno-stack-protector',
-             '-fno-asynchronous-unwind-tables', '-fPIC', '-Wall', '-Wextra', '-Werror']
+             '-fno-asynchronous-unwind-tables', '-fcf-protection=none', '-fPIC', '-Wall', '-Wextra', '-Werror']
     variants = [('strict', 0, 0, 0, 0, 0), ('wild', 1, 0, 0, 0, 0), ('table', 1, 1, 0, 0, 0),
                 ('fast', 1, 0, 1, 0, 0), ('fast_table', 1, 1, 1, 0, 0), ('rep', 1, 1, 1, 1, 0),
-                ('period', 1, 1, 1, 0, 1)]
+                ('period', 1, 1, 1, 0, 1), ('vector', 1, 1, 1, 0, 0)]
     for name, wild, table, fast, rep, period in variants:
         target = directory / f'{name}.o'
-        args = [cc, *flags, f'-DENTRY=prototype_{name}', f'-DWILD={wild}', f'-DTABLE={table}', f'-DFAST={fast}', f'-DREP={rep}', f'-DPERIOD={period}',
+        args = [cc, *flags, f'-DENTRY=prototype_{name}', f'-DWILD={wild}', f'-DTABLE={table}', f'-DFAST={fast}', f'-DREP={rep}', f'-DPERIOD={period}', f'-DVECTOR={int(name == "vector")}',
                 '-I', str(directory), '-c', str(HERE / 'decode.c'), '-o', str(target)]
         subprocess.run(args, check=True)
         output.append(target)

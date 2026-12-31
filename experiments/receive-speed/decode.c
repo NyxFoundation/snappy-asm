@@ -24,6 +24,9 @@
 #ifndef PERIOD
 #define PERIOD 0
 #endif
+#ifndef VECTOR
+#define VECTOR 0
+#endif
 
 typedef struct {
     const uint8_t *input;
@@ -200,7 +203,40 @@ static inline int expand_copy(State *s, unsigned tag) {
     return 1;
 }
 
+static inline void fast_vector(uint8_t *dst, size_t offset, size_t n, size_t produced) {
+    const size_t original = offset;
+    if (offset < 8) {
+        uint64_t seed = 0;
+        if (produced >= 8) seed = read64(dst - 8) >> ((8 - offset) * 8);
+        else for (size_t i = 0; i < offset; ++i) seed |= (uint64_t)(dst - offset)[i] << (8 * i);
+        for (size_t span = offset; span < 8; span *= 2) seed |= seed << (span * 8);
+        __builtin_memcpy(dst, &seed, 8);
+        if (n <= 8) return;
+        static const uint8_t spans[8] = {0, 8, 8, 9, 8, 10, 12, 14};
+        word(dst + 8, dst + 8 - spans[offset]);
+        if (n <= 16) return;
+        static const uint8_t wide[8] = {0, 16, 16, 18, 16, 20, 18, 21};
+        offset = wide[original];
+        dst += 16;
+        n -= 16;
+    } else if (offset < 16) {
+        word(dst, dst - offset);
+        word(dst + 8, dst + 8 - offset);
+        if (n <= 16) return;
+        dst += 16;
+        n -= 16;
+        offset *= 2;
+    }
+    vector(dst, dst - offset);
+    if (n <= 16) return;
+    vector(dst + 16, dst + 16 - offset);
+    if (n <= 32) return;
+    vector(dst + 32, dst + 32 - offset);
+    if (n > 48) vector(dst + 48, dst + 48 - offset);
+}
+
 static inline void fast_copy(uint8_t *dst, size_t offset, size_t n, size_t produced) {
+    if (VECTOR) { fast_vector(dst, offset, n, produced); return; }
     if (offset < 8) {
         uint64_t seed = 0;
         if (produced >= 8) seed = read64(dst - 8) >> ((8 - offset) * 8);

@@ -14,9 +14,10 @@ unsafe extern "C" {
     fn prototype_fast_table(context: *mut u64) -> u64;
     fn prototype_rep(context: *mut u64) -> u64;
     fn prototype_period(context: *mut u64) -> u64;
+    fn prototype_vector(context: *mut u64) -> u64;
 }
 
-const CANDIDATES: [(&str, Decoder); 8] = [
+const CANDIDATES: [(&str, Decoder); 9] = [
     ("proved", nyx_snappy_v1_decompress_block),
     ("strict", prototype_strict),
     ("wild", prototype_wild),
@@ -25,6 +26,7 @@ const CANDIDATES: [(&str, Decoder); 8] = [
     ("fast_table", prototype_fast_table),
     ("rep", prototype_rep),
     ("period", prototype_period),
+    ("vector", prototype_vector),
 ];
 
 fn call(decoder: Decoder, input: &[u8], output: &mut [u8]) -> [u64; 3] {

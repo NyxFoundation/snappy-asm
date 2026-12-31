@@ -37,6 +37,7 @@ No uninitialized-context experiment is used. Candidate switches isolate:
 | fast_table | Combine that loop with tag-field lookup |
 | rep | Use baseline `rep movsb` for literals of at least 64 bytes |
 | period | Reuse a short-copy period after a preceding complete copy of at least 16 bytes, and handle the initial literal separately |
+| vector | Seed a short period with bounded words, then extend with 16-byte SSE2 copies |
 
 All candidates must have the same acceptance, rejection status, completed
 prefix, and successful output as the existing machine implementation. Wild
@@ -71,9 +72,11 @@ the existing pinned Google corpus. It exercises all 33 existing raw classes:
 46 KiB columns, incompressible inputs from 16 bytes to 64 KiB, and periods 1/3/7.
 Each class contains 64 distinct blocks. Synthetic data is not consensus vectors.
 
-Initial local screening retains all variants' results. The repeated collection
-keeps proved, fast_table, rep and period rather than selecting a winner per
-input. Each of two runs retains 160 paired samples after 12 warmups, alternating
+Initial local screening retains all variants' results. The first repeated
+collection keeps proved, fast_table, rep and period rather than selecting a
+winner per input. A second collection adds the vector candidate against the
+unchanged proved baseline; both collections and their failures are retained.
+Each of two runs retains 160 paired samples after 12 warmups, alternating
 the native/snap order. There is no retry-until-pass or minimum-only selection.
 Every sample traverses all 64 blocks; output is allocated before timing.
 The raw measurement includes the initialized native context and FFI call, but
@@ -90,9 +93,13 @@ a simultaneous confidence guarantee over all classes. Any failure is reported.
 
 Validation precedes measurement: systematic offsets/lengths/capacities, 48,000
 mutations and random malformed inputs against the unchanged proved decoder,
-plus 50,848 calls with read-only input and inaccessible pages at both ends of
+plus 57,204 calls with read-only input and inaccessible pages at both ends of
 input/output. CRC checks cover 16 alignments, all lengths 0–1023 and larger
-boundary lengths against snap. These are tests, not all-input proofs.
+boundary lengths against snap. The collector also rejects external implementation
+calls and checks the object-code opcode inventory: decoder instructions belong
+to the pinned model's existing operations, and CRC32 is isolated to the hardware
+probe. Opcode eligibility is not an operand/encoding/refinement proof. These are
+tests, not all-input proofs.
 
 The `Manual receive speed prototypes` workflow runs measurements only on
 workflow_dispatch. A pull-request event registers the workflow and prints a
