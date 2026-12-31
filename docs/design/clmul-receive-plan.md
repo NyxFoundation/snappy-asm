@@ -9,6 +9,12 @@ tags:
 
 # Receive with carry-less CRC folding
 
+> **Correction, 2026-12-31.** The figures per message in this document are biased. The harness
+> chose which receiver to time first from the parity of the message index, so for a given
+> message it was always the same one, and that one paid for loading the input into the cache.
+> About half the ratios are too low and half too high. Group ratios are not affected: there the
+> order alternates. [Equal caches](#equal-caches) has the figures of the corrected harness.
+
 Kraken defines `pclmulqdq` since December 2026. CRC-32C can be computed with it by folding, so
 the model needs no `crc32` instruction; [that proposal](crc32-extension-proposal.md) is
 now the fallback. This document records the prototype, its measurements and the proof
@@ -152,3 +158,30 @@ CRC entry of the current crate and can be reviewed alone.
 - **The trusted model.** The CRC now rests on Kraken's `pclmulqdq`. Kraken tests it on
   hardware and proves it against Intel's specification in `KrakenSDM`; our native
   differential tests should cover it on Intel and AMD as well.
+
+## Equal caches
+
+Each visit of a message now times one receiver, and the next visit the other, so both meet it
+after a different message. "Cold" leaves the input out of the cache; "warm" reads it before the
+clock starts. The candidate is the resumable receive with the proved checksum, and either the
+C decoder or the proved decoder with its fast path. Entries are the lowest ratio and the lowest
+95% bound over all messages.
+
+| CPU | C decoder, cold | C decoder, warm | Proved decoder, cold | Proved decoder, warm |
+| --- | ---: | ---: | ---: | ---: |
+| Ryzen 9 PRO 8945HS, 1,003 captured messages | 1.225 / 1.168 | 1.364 / 1.326 | 1.307 / 1.255 | 1.447 / 1.396 |
+| EPYC 7763, 1,992 generated | 1.378 / 1.264 | 1.400 / 1.289 | 1.344 / 1.302 | 1.372 / 1.332 |
+| EPYC 9V74, generated | 1.355 / 1.339 | 1.539 / 1.492 | 1.319 / 1.290 | 1.579 / 1.421 |
+| EPYC 9V45, generated | 1.045 / 1.016 | 1.089 / 1.055 | 1.047 / 1.007 | 1.099 / 1.075 |
+| Xeon 8370C, generated | 1.664 / 1.644 | 1.723 / 1.702 | 1.688 / 1.659 | 1.867 / 1.834 |
+| Xeon 8573C, generated | 1.711 / 1.673 | 1.793 / 1.764 | 1.840 / 1.809 | 1.970 / 1.926 |
+| Xeon 6975P-C, generated | 1.705 / 1.673 | 1.777 / 1.747 | 1.817 / 1.786 | 1.936 / 1.876 |
+
+No bound is below one in any of the runs. The host load on the Ryzen was 4 to 17.
+
+The closest message is a 16,680-byte column in one uncompressed chunk on EPYC 9V45. Nothing is
+decoded in it, and clearing and filling the input buffer take nearly half of the traced time. Its
+native time differs between processes, from 2.3 to 3.7 microseconds. Moved reallocations, page
+faults and the relative placement of the buffers were recorded and do not explain that. The
+receive state machine should be designed so that the input of an uncompressed chunk is not
+cleared first.

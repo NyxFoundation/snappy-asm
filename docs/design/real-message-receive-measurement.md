@@ -9,6 +9,13 @@ tags:
 
 # Real-message receive measurement
 
+> **Correction, 2026-12-31.** The figures per message in this document are biased. The harness
+> chose which receiver to time first from the parity of the message index, so for a given
+> message it was always the same one, and that one paid for loading the input into the cache.
+> About half the ratios are too low and half too high. Group ratios are not affected: there the
+> order alternates. The corrected harness and its figures are in
+> [the receive plan](clmul-receive-plan.md#equal-caches); these prototypes were not timed again.
+
 The owner selected actual Verity req/resp messages as the acceptance workload.
 Text files remain reference results. This experiment measures the complete
 receive CPU path rather than adding isolated CRC and decompression times.
