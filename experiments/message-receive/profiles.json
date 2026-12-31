@@ -1,0 +1,498 @@
+{
+  "format": 1,
+  "description": "Aggregate counts only: no bytes, tag sequence, roots, signatures or content-derived seeds.",
+  "groups": [
+    {
+      "name": "consensus-specs-v1.7.3-reencoded-block-131072",
+      "kind": "block",
+      "source": "consensus-specs-v1.7.3-reencoded",
+      "messages": 4,
+      "distinct_messages": 4,
+      "sizes": [
+        [
+          65850,
+          1
+        ],
+        [
+          73786,
+          1
+        ],
+        [
+          84864,
+          1
+        ],
+        [
+          106720,
+          1
+        ]
+      ],
+      "wire_sizes": [
+        [
+          65884,
+          1
+        ],
+        [
+          73820,
+          1
+        ],
+        [
+          84898,
+          1
+        ],
+        [
+          106754,
+          1
+        ]
+      ],
+      "frames": [
+        [
+          1,
+          314,
+          1
+        ],
+        [
+          1,
+          8250,
+          1
+        ],
+        [
+          1,
+          19328,
+          1
+        ],
+        [
+          1,
+          41184,
+          1
+        ],
+        [
+          1,
+          65536,
+          4
+        ]
+      ],
+      "tags": []
+    },
+    {
+      "name": "consensus-specs-v1.7.3-reencoded-block-65536",
+      "kind": "block",
+      "source": "consensus-specs-v1.7.3-reencoded",
+      "messages": 1,
+      "distinct_messages": 1,
+      "sizes": [
+        [
+          52756,
+          1
+        ]
+      ],
+      "wire_sizes": [
+        [
+          52782,
+          1
+        ]
+      ],
+      "frames": [
+        [
+          1,
+          52756,
+          1
+        ]
+      ],
+      "tags": []
+    },
+    {
+      "name": "consensus-specs-v1.7.3-reencoded-column-16384",
+      "kind": "column",
+      "source": "consensus-specs-v1.7.3-reencoded",
+      "messages": 1,
+      "distinct_messages": 1,
+      "sizes": [
+        [
+          14728,
+          1
+        ]
+      ],
+      "wire_sizes": [
+        [
+          14753,
+          1
+        ]
+      ],
+      "frames": [
+        [
+          1,
+          14728,
+          1
+        ]
+      ],
+      "tags": []
+    },
+    {
+      "name": "consensus-specs-v1.7.3-reencoded-column-16777216",
+      "kind": "column",
+      "source": "consensus-specs-v1.7.3-reencoded",
+      "messages": 2,
+      "distinct_messages": 2,
+      "sizes": [
+        [
+          8388664,
+          1
+        ],
+        [
+          8390712,
+          1
+        ]
+      ],
+      "wire_sizes": [
+        [
+          394925,
+          1
+        ],
+        [
+          395022,
+          1
+        ]
+      ],
+      "frames": [
+        [
+          0,
+          56,
+          1
+        ],
+        [
+          0,
+          2104,
+          1
+        ],
+        [
+          0,
+          65536,
+          256
+        ]
+      ],
+      "tags": [
+        [
+          0,
+          1,
+          0,
+          258
+        ],
+        [
+          0,
+          7,
+          0,
+          2
+        ],
+        [
+          1,
+          7,
+          1,
+          2
+        ],
+        [
+          1,
+          7,
+          8,
+          2
+        ],
+        [
+          2,
+          42,
+          1,
+          2
+        ],
+        [
+          2,
+          55,
+          1,
+          2
+        ],
+        [
+          2,
+          63,
+          1,
+          254
+        ],
+        [
+          2,
+          64,
+          1,
+          261920
+        ]
+      ]
+    },
+    {
+      "name": "consensus-specs-v1.7.3-reencoded-column-262144",
+      "kind": "column",
+      "source": "consensus-specs-v1.7.3-reencoded",
+      "messages": 2,
+      "distinct_messages": 2,
+      "sizes": [
+        [
+          196664,
+          1
+        ],
+        [
+          196712,
+          1
+        ]
+      ],
+      "wire_sizes": [
+        [
+          9295,
+          1
+        ],
+        [
+          9298,
+          1
+        ]
+      ],
+      "frames": [
+        [
+          0,
+          56,
+          1
+        ],
+        [
+          0,
+          104,
+          1
+        ],
+        [
+          0,
+          65536,
+          6
+        ]
+      ],
+      "tags": [
+        [
+          0,
+          1,
+          0,
+          8
+        ],
+        [
+          0,
+          3,
+          0,
+          2
+        ],
+        [
+          1,
+          5,
+          4,
+          2
+        ],
+        [
+          1,
+          7,
+          1,
+          2
+        ],
+        [
+          2,
+          39,
+          1,
+          1
+        ],
+        [
+          2,
+          48,
+          1,
+          2
+        ],
+        [
+          2,
+          55,
+          1,
+          1
+        ],
+        [
+          2,
+          63,
+          1,
+          4
+        ],
+        [
+          2,
+          64,
+          1,
+          6139
+        ]
+      ]
+    },
+    {
+      "name": "consensus-specs-v1.7.3-reencoded-column-32768",
+      "kind": "column",
+      "source": "consensus-specs-v1.7.3-reencoded",
+      "messages": 3,
+      "distinct_messages": 3,
+      "sizes": [
+        [
+          16488,
+          1
+        ],
+        [
+          16680,
+          1
+        ],
+        [
+          18584,
+          1
+        ]
+      ],
+      "wire_sizes": [
+        [
+          16514,
+          1
+        ],
+        [
+          16706,
+          1
+        ],
+        [
+          18610,
+          1
+        ]
+      ],
+      "frames": [
+        [
+          1,
+          16488,
+          1
+        ],
+        [
+          1,
+          16680,
+          1
+        ],
+        [
+          1,
+          18584,
+          1
+        ]
+      ],
+      "tags": []
+    },
+    {
+      "name": "consensus-specs-v1.7.3-reencoded-column-8192",
+      "kind": "column",
+      "source": "consensus-specs-v1.7.3-reencoded",
+      "messages": 1,
+      "distinct_messages": 1,
+      "sizes": [
+        [
+          6200,
+          1
+        ]
+      ],
+      "wire_sizes": [
+        [
+          6225,
+          1
+        ]
+      ],
+      "frames": [
+        [
+          1,
+          6200,
+          1
+        ]
+      ],
+      "tags": []
+    },
+    {
+      "name": "consensus-specs-v1.7.3-reencoded-envelope-16384",
+      "kind": "envelope",
+      "source": "consensus-specs-v1.7.3-reencoded",
+      "messages": 1,
+      "distinct_messages": 1,
+      "sizes": [
+        [
+          8201,
+          1
+        ]
+      ],
+      "wire_sizes": [
+        [
+          8226,
+          1
+        ]
+      ],
+      "frames": [
+        [
+          1,
+          8201,
+          1
+        ]
+      ],
+      "tags": []
+    },
+    {
+      "name": "consensus-specs-v1.7.3-reencoded-envelope-8192",
+      "kind": "envelope",
+      "source": "consensus-specs-v1.7.3-reencoded",
+      "messages": 4,
+      "distinct_messages": 4,
+      "sizes": [
+        [
+          5287,
+          1
+        ],
+        [
+          5539,
+          1
+        ],
+        [
+          6774,
+          1
+        ],
+        [
+          7873,
+          1
+        ]
+      ],
+      "wire_sizes": [
+        [
+          5312,
+          1
+        ],
+        [
+          5564,
+          1
+        ],
+        [
+          6799,
+          1
+        ],
+        [
+          7898,
+          1
+        ]
+      ],
+      "frames": [
+        [
+          1,
+          5287,
+          1
+        ],
+        [
+          1,
+          5539,
+          1
+        ],
+        [
+          1,
+          6774,
+          1
+        ],
+        [
+          1,
+          7873,
+          1
+        ]
+      ],
+      "tags": []
+    }
+  ]
+}

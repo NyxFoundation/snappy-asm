@@ -9,7 +9,7 @@ tags:
 
 # Complete message receive contract proposal
 
-No implementation is started. The owner selected a complete req/resp message
+No production implementation is started. The owner selected a complete req/resp message
 as the integration unit: length prefix, Snappy frames, CRC and decompression.
 The public Rust adapter should expose one async `receive_message` operation;
 libp2p versions, SSZ decoding and protocol-specific response/context headers

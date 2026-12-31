@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Build a temporary unchanged Verity baseline plus an unproved native entry."""
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import re
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+import urllib.request
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+REVISION = 'f8838987e5d830e900ca1aad1551361f4d1ac002'
+
+
+def helper(name):
+    spec = importlib.util.spec_from_file_location(name, HERE.parent / 'receive-speed' / (name + '.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def source(directory):
+    target = directory / 'verity'
+    if target.exists():
+        return target
+    archive = directory / 'verity.tar.gz'
+    urllib.request.urlretrieve('https://codeload.github.com/NyxFoundation/verity/tar.gz/' + REVISION, archive)
+    with tarfile.open(archive) as contents:
+        contents.extractall(directory, filter='data')
+    (directory / ('verity-' + REVISION)).rename(target)
+    return target
+
+
+def compile_objects(directory):
+    decode, crc = directory / 'decode', directory / 'crc'
+    decode.mkdir(exist_ok=True)
+    crc.mkdir(exist_ok=True)
+    builder = helper('build')
+    builder.tags(decode)
+    builder.objects(decode, 'gcc')
+    helper('build_crc').generate(crc)
+    flags = ['gcc', '-O3', '-march=x86-64', '-fcf-protection=none', '-fno-tree-vectorize',
+             '-fno-tree-slp-vectorize', '-fno-tree-loop-distribute-patterns']
+    crc_object = crc / 'crc.o'
+    subprocess.run([*flags, '-I', str(crc), '-c', str(HERE.parent / 'receive-speed/crc.c'), '-o', str(crc_object)], check=True)
+    disassembly = subprocess.check_output(['objdump', '-d', '--no-show-raw-insn',
+        '--disassemble=prototype_crc_32', str(crc_object)], text=True)
+    assert not re.search(r'\bcrc32[bwlq]?\s', disassembly), 'hardware instruction in software CRC'
+    message = directory / 'message.o'
+    subprocess.run([*flags, '-Wall', '-Wextra', '-Werror', '-c', str(HERE / 'message.c'), '-o', str(message)], check=True)
+    return [decode / 'vector.o', crc_object, message]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory', type=Path)
+    parser.add_argument('--verity-source', type=Path)
+    parser.add_argument('--target-dir', type=Path)
+    args = parser.parse_args()
+    directory = args.directory.resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    verity = args.verity_source.resolve() if args.verity_source else source(directory)
+    paths = ['Cargo.lock', 'crates/verity-p2p/src/beacon/codec.rs',
+             'crates/verity-p2p/src/wire/snappy.rs', 'crates/verity-p2p/src/wire/varint.rs']
+    hashes = {path: hashlib.sha256((verity / path).read_bytes()).hexdigest() for path in paths}
+    expected = json.loads((HERE / 'baseline-pin.json').read_text())
+    assert expected == {'revision': REVISION, 'hashes': hashes}, 'Verity baseline changed'
+    (directory / 'baseline.json').write_text(json.dumps({'revision': REVISION, 'hashes': hashes}, indent=2) + '\n')
+    examples = verity / 'crates/verity-p2p/examples'
+    module = examples / 'adapter'
+    module.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(HERE / 'bench.rs', examples / 'message_receive.rs')
+    shutil.copyfile(HERE / 'adapter.rs', module / 'mod.rs')
+    validation = examples / 'validation'
+    validation.mkdir(exist_ok=True)
+    shutil.copyfile(HERE / 'validation.rs', validation / 'mod.rs')
+    objects = compile_objects(directory)
+    target = (args.target_dir or directory / 'target').resolve()
+    subprocess.run(['cargo', '+1.97.1', 'rustc', '--locked', '--release', '-p', 'verity-p2p',
+                    '--example', 'message_receive', '--', *[arg for obj in objects for arg in ['-C', f'link-arg={obj}']]],
+                   cwd=verity, env=dict(os.environ, CARGO_TARGET_DIR=str(target)), check=True)
+    shutil.copyfile(target / 'release/examples/message_receive', directory / 'message-receive')
+    (directory / 'message-receive').chmod(0o755)
+    print(directory / 'message-receive')
+
+
+if __name__ == '__main__':
+    main()

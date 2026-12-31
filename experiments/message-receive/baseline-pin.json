@@ -1,0 +1,9 @@
+{
+  "revision": "f8838987e5d830e900ca1aad1551361f4d1ac002",
+  "hashes": {
+    "Cargo.lock": "778127abb4fe2c4ba0db204af091a8a5c364213b386dcf3036be8190ec7ea9f4",
+    "crates/verity-p2p/src/beacon/codec.rs": "92bbfa33a9391f42d4e33a97cf59a371f8ac0dae14d7b121d6f0a9bf66d18793",
+    "crates/verity-p2p/src/wire/snappy.rs": "8b4d9559f9b1a5e5e3cc55df77cfb27234ea4300c6469306de90c939a1579c78",
+    "crates/verity-p2p/src/wire/varint.rs": "7e3579e6474082e919c1a1e64a064d77dc24c3310fcc034c73e8b71033e2b5cc"
+  }
+}
