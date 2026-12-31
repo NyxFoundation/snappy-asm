@@ -9,6 +9,10 @@ on:
       candidates:
         description: Names from bench.rs
         default: resumable-fast-decode
+      placement_only:
+        description: Only time the checksummed copy at every input and output placement
+        type: boolean
+        default: false
   pull_request:
     paths:
       - .github/workflows/message-receive.yml
@@ -49,8 +53,13 @@ jobs:
         if: steps.cpu.outputs.wanted == 'true'
         with:
           toolchain: 1.97.1
-      - name: Measure generated data from aggregate statistics only
+      - name: Time the checksummed copy at every placement
         if: steps.cpu.outputs.wanted == 'true'
+        run: |
+          gcc -O2 experiments/message-receive/alias.c asm/x86-64/generated/copy-crc32c-clmul.s -o "$RUNNER_TEMP/alias"
+          for round in 1 2 3; do taskset -c 0 "$RUNNER_TEMP/alias"; done
+      - name: Measure generated data from aggregate statistics only
+        if: steps.cpu.outputs.wanted == 'true' && !inputs.placement_only
         env:
           CANDIDATES: ${{ inputs.candidates }}
         run: |
@@ -58,7 +67,7 @@ jobs:
           python3 experiments/receive-speed/crc_run.py "$RUNNER_TEMP/message-receive"
           python3 experiments/message-receive/run.py "$RUNNER_TEMP/message-receive" --each
       - name: Preserve measurements without any wire payload
-        if: always() && steps.cpu.outputs.wanted == 'true'
+        if: always() && steps.cpu.outputs.wanted == 'true' && !inputs.placement_only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: complete-receive-${{ matrix.sample }}
