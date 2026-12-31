@@ -124,8 +124,9 @@ pub async fn receive_message<T: AsyncRead + Unpin>(io: &mut T, cap: usize, nativ
             if total <= output.capacity() || total > cap {
                 return Err(invalid("native receive broke its contract"));
             }
+            // Twice what is verified once this frame is, but never more than declared.
             let declared = state.0[2] as usize;
-            let capacity = output.capacity().saturating_mul(2).max(total).min(declared.max(total));
+            let capacity = total.saturating_mul(2).min(declared.max(total));
             output.try_reserve_exact(capacity - output.len()).map_err(io::Error::other)?;
             status = state.step(native, &input[..count], &mut output)?;
         }
