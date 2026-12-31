@@ -9,87 +9,97 @@ tags:
 
 # Complete message receive contract proposal
 
-No production implementation is started. The owner selected a complete req/resp message
-as the integration unit: length prefix, Snappy frames, CRC and decompression.
-The public Rust adapter should expose one async `receive_message` operation;
-libp2p versions, SSZ decoding and protocol-specific response/context headers
-remain outside the shared crate. Both Verity branches can use the same crate.
+The unit is one req/resp message: a `u64` varint length and the Snappy frames that carry
+that many bytes. Response codes, fork digests, SSZ and libp2p stay outside. This is the
+contract the resumable prototype follows (`experiments/message-receive/resume.c` and
+`receive.rs`); no part of it is proved or shipped.
 
-Recommended ownership: keep Snappy block/CRC primitives and the reusable frame
-adapter in snappy-asm; place the protocol-level u64-prefix/message composition in
-p2p-asm, importing pinned SnappyAsm proofs and linking its Cargo git dependency.
-The existing varint proofs can be reused internally without a Rust FFI crossing
-for each integer. Both proof dependencies must agree on the Kraken/toolchain pin,
-and the consumer must compare the complete linked entry and all imported code
-against their proved outputs. This is a proposed boundary, not a change to either
-repository's current public API; no second assembly/checksum copy is needed.
+## A step, not a callback
 
-## Input, progress and ownership
+Kraken cannot model native code that calls back into Rust. The native entry is therefore
+one step. It gets exactly the bytes it asked for, consumes all of them, and returns:
 
-The native engine should own the parsing state for all four layers. Each call
-accepts a borrowed byte span and initialized state, and returns consumed bytes
-plus exactly one of Done, NeedInput, NeedOutput, or Error. No primitive-level
-FFI calls are exposed in the receive loop. On a complete input span with enough
-output storage, one native call handles the complete message.
+| Result | Meaning | What Rust does |
+| --- | --- | --- |
+| `NEED_INPUT` | `need` more bytes are certain to belong to this message | awaits exactly `need` bytes, calls again |
+| `NEED_OUTPUT` | the output must hold `need` bytes in total | grows it, calls again with the same input |
+| `DONE` | the output holds the whole message | returns it |
+| `REJECTED` | malformed, over a limit, or wrong checksum | drops everything |
 
-Partial input requires resumption. Rust retains unconsumed bytes and allocation
-ownership, and supplies additional spans to the same engine. NeedInput must
-report the exact current-state read bound, so Rust can avoid reading the next
-section from AsyncRead. No input pointer may survive its borrow. NeedOutput
-reports the validated required capacity and bounded progress; it is not a
-successful partial result. Errors are terminal and return no output to callers.
-Cancellation discards state and buffers; concurrent use of one state is invalid.
+A step never waits, allocates or keeps a pointer, so it is an ordinary procedure over the
+memory it is given. Rust calls it once for each byte of the length, for each frame header
+and for each frame body.
 
-**A literal single FFI invocation for every fragmented network message is not
-compatible with a resumable engine and external async I/O/allocation unless
-callbacks are introduced.** The recommendation is one public message operation
-and one native entry resumed only at input/allocation boundaries, rather than
-per integer/tag/CRC. If exactly one FFI call is required even across suspension,
-the owner must select a callback/coroutine contract before implementation; that
-would substantially enlarge the Rust/native proof boundary. This proposal does
-not silently equate these two meanings of one call.
+## State between calls
 
-## Validation, allocation and limits
+Eight 64-bit words, with no pointer: the phase (length, header or body), the cap, the
+declared length read so far, the index of the length byte, the verified output size, the
+compressed bytes accepted, the kind of the current frame, and `need`. Rust starts it as
+`need = 1` with everything else zero except the cap. A future that waits holds these
+words and the two buffers, and is `Send`. One state serves one stream; dropping the
+future discards it.
 
-- Accept the existing u64 length-prefix language, including bounded nonminimal
-  encodings. Reject overflow or a declaration above the protocol cap before any
-  output allocation. Header state is fixed-size, fully initialized storage.
-- Require the stream identifier, including for zero output; preserve repeated
-  identifiers, skippable and unskippable behavior from the reviewed frame
-  contract. Validate every data block's masked CRC and its 65,536-byte output
-  maximum. Preserve exact success bytes and consumed positions.
-- Bound cumulative compressed bytes, each body and decoded output independently.
-  Keep current adapter body restrictions unless a separately reviewed contract
-  change is approved. Validate block length before requesting scratch space.
-- Never reserve/zero the entire declared message on seeing its identifier or
-  a body length on seeing its header. Retain only actually received compressed
-  bytes, growing in bounded increments. Decode only a complete data frame;
-  one block of scratch is bounded by 65,536 bytes. Commit its output only after
-  length and CRC validation. No allocation request can exceed validated caps.
-- A stalled identifier/header therefore retains only small fixed state and
-  received bytes. A stall after valid compressed frames retains their verified
-  output. A per-message cap cannot bound the product with concurrent streams:
-  the caller also needs a connection/global allocation budget or stream limit.
-  The existing decision to handle concurrency separately is not replaced by a
-  claim that this adapter alone solves that memory bound.
-- A successful message ends at the first complete frame reaching its declared
-  output. Return the exact consumed count, preserve the next section, and reject
-  underproduction on EOF, overproduction, CRC failure and truncated required
-  data. Any speculative word copy stays within the current declared block;
-  error-state scratch is never returned or exposed as valid data.
+`need` is 1, 4 or a frame body size. The step asks for it only when the message must
+contain those bytes, so the stream is never read past the message. The adapter refuses a
+`need` of zero or above 76,490 before it reads, and an output size above the cap before
+it allocates.
 
-## Evidence required before integration
+## Limits, in the order they are checked
 
-Use the existing Rust path as the success/consumption/message-ID oracle, keeping
-intentional rejection/allocation timing changes explicit. Repeat malformed-input
-fuzzing, exact/over-limit tests, all fragmentation boundaries, input/output guard
-pages, identifier/body stalls, highly compressed prefix stalls, and 40-connection
-by 100-stream memory measurements. Exercise real TCP/QUIC and old/new-node
-interoperability on both branches before adoption, with no libp2p version change.
+1. A length of more than ten bytes or above 64 bits, then one above the cap: before any
+   output exists.
+2. The first frame must be the stream identifier, also for an empty message. Kinds 2 to
+   127 are refused; other identifiers, padding and skippable frames are allowed.
+3. A body above 76,490 bytes, or compressed bytes above `n + n/6 + 1024` for the declared
+   `n`: on the header, before the body is read.
+4. A decoded frame above 65,536 bytes or above what is left of the declared length:
+   before output is requested.
+5. The block itself, then its masked CRC. The verified size grows only after both.
 
-Whole-receive timings include I/O adaptation, caps, allocation, decoding, CRC
-and final validation, with varied message pools and CPU-specific intervals.
-Raw decoder or checksum gains are not additive predictions of whole-path speed.
-Integration remains blocked until the complete receive path matches or exceeds
-the Rust baseline across the tested CPU/workload set. Proof work should follow
-only a promising prototype and the owner's decision at this measurement stop.
+The message ends with the frame that reaches the declared length.
+
+## Memory a stopped peer can hold
+
+- **Input:** one frame body. The buffer starts at 8 KiB, or the body size if smaller, and
+  doubles only when it is full. It never exceeds the larger of 8 KiB, twice what arrived
+  of this body, and the largest earlier body; 76,490 bytes at most.
+- **Output:** twice the verified bytes, never more than declared. Declaring a length
+  reserves nothing.
+
+A test stops a 300,000-byte message at every 101st byte and compares the live heap with
+these bounds, then cancels and checks that nothing is left. Snappy can expand a frame
+about 21 times, so output is bounded by about 43 times the bytes received. One message is
+bounded by its cap; the number of streams at once is still the caller's limit to set.
+
+## Output memory that has not been written
+
+The output is not cleared first. Rust never reads unwritten bytes because:
+
+- the length of the `Vec` is always the verified size, and only a step that did not
+  reject can raise it;
+- the native contract says every byte below the new verified size has been written, and
+  that the step never reads output before writing it. The proof has to establish both;
+- the adapter checks that the size did not shrink or pass the capacity;
+- the decoder may write past the produced bytes, up to the declared length. Those bytes
+  stay beyond the `Vec` length. On an error the buffer is dropped, so they are never
+  returned.
+
+Miri cannot run native code. It runs the adapter against a Rust model of the step that
+fills everything it may touch with other bytes first, and finds nothing. As a control,
+a model that claims bytes it never wrote is reported as reading uninitialized memory.
+
+## CPU selection
+
+The step uses PCLMULQDQ. Rust checks for it once, and a value that only that check can
+create is required to call the entry. Without the feature Verity keeps its Rust receive,
+because the table checksum is slower than it on most blocks.
+
+## Ownership
+
+Snappy blocks, frames and checksums belong to snappy-asm; the `u64` length and the whole
+step to p2p-asm, which imports the proofs. Both need the same Kraken revision.
+
+## Still required before integration
+
+The proof of the step, repeated malformed-input and fragment tests on the final code,
+memory with 40 connections of 100 streams, and TCP and QUIC against other nodes.
