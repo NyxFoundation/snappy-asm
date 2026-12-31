@@ -85,11 +85,14 @@ nanoseconds per block are in brackets.
 | Period 1, 64 KiB | 24,258 | 6.99 (3,451) | 6.79 (3,575) |
 | Period 3, 64 KiB | 25,337 | 0.82 (30,838) | 0.82 (31,071) |
 | Period 7, 64 KiB | 21,133 | 0.74 (28,474) | 0.73 (28,778) |
+| Period 16, 64 KiB | 7,244 | 1.43 (5,107) | 1.00 (7,244) |
 
 Blocks with many short tags take less than half the time. A block that is one literal gains
-nothing and pays 1 to 7 ns for the longer way in and out. Copies two to fifteen bytes back still take
-the path for single tags, so repeats of period 3 and 7 are unchanged. A separate path for
-offsets 8 to 15 made captured messages slower and was left out.
+nothing and pays 1 to 7 ns for the longer way in and out. Copies two to fifteen bytes back
+still take the path for single tags, so repeats of period 3 and 7 are unchanged. Repeats of
+period 16 take 1.4 times as long as before and are now as fast as `snap`; the reason was not
+investigated. A separate path for offsets 8 to 15 made captured messages slower and was left
+out.
 
 ## Measurements before the fast path
 

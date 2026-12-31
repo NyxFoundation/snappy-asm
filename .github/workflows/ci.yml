@@ -11,7 +11,7 @@ permissions:
 jobs:
   proofs-and-audit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -31,6 +31,8 @@ jobs:
         run: |
           lake env lean scripts/Audit.lean
           python3 scripts/check_audit.py
+      - name: Compare every definition under the public contracts with the lock
+        run: python3 scripts/check_contract_lock.py
       - name: Replay all owned declarations and audit certificates through the kernel
         run: python3 scripts/check_kernel.py
       - name: Reproduce released assembly twice and verify hashes

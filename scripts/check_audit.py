@@ -19,36 +19,6 @@ MUTATIONS = {
 }
 
 
-# Each says less than ProcSpec: nothing after some entries, no return address, or no result.
-WEAK_PROCSPECS = {
-    "conditional": ("t.status.cf = false → Pre t", "st.pc = ra ∧ Post t st.data"),
-    "no-return-address": ("Pre t", "Post t st.data"),
-    "no-postcondition": ("Pre t", "st.pc = ra"),
-}
-
-
-def check_procspec(source, directory):
-    """The audit must notice when the definition under every contract gets weaker."""
-    checked = "example : @Kraken.Executable.ProcSpec = "
-    namespace = "namespace SnappyAsm.Audit\n"
-    assert source.count(checked) == 1 and source.count(namespace) == 1
-    for name, (premise, conclusion) in WEAK_PROCSPECS.items():
-        weak = f"""{namespace}
-def weakProcSpec (e : Executable) (entry ra : Int64) (Pre : MachineData → Prop)
-    (Post : MachineData → MachineData → Prop) : Prop :=
-  ∀ t : MachineData, {premise} → Eventually (step1 e) (fun st => {conclusion}) ⟨t, entry⟩
-"""
-        path = Path(directory) / f"procspec_{name.replace('-', '_')}.lean"
-        path.write_text(source.replace(namespace, weak).replace(checked, "example : @weakProcSpec = "))
-        result = subprocess.run(["lake", "env", "lean", str(path)], cwd=ROOT,
-                                capture_output=True, text=True, check=False)
-        output = result.stdout + result.stderr
-        errors = [line for line in output.splitlines() if ": error" in line]
-        assert result.returncode != 0 and len(errors) == 1 and "Type mismatch" in errors[0], output
-        assert "weakProcSpec" in output, output
-        print(f"Audit rejected a weaker ProcSpec: {name}")
-
-
 def check_inventory(paths):
     entrypoints = {"EmitMain.lean", "OracleMain.lean", "scripts/Audit.lean"}
     for path in paths:
@@ -89,7 +59,6 @@ def main() -> None:
                 rejected = rejected or "New Snappy axiom" in output
             assert result.returncode != 0 and rejected and "auditHole" in output, output
             print(f"Audit rejected {name}")
-        check_procspec(source, temporary)
     check_contracts()
     check_orphan()
     check_witnesses()

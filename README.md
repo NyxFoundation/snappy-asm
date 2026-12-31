@@ -38,12 +38,12 @@ until the complete receive path matches or exceeds snap on every tested CPU.
 
 ```toml
 [dependencies]
-snappy-asm = { git = "https://github.com/NyxFoundation/snappy-asm", rev = "4e0a4c800c46601ae093a58d48fff163262708bc" }
+snappy-asm = { git = "https://github.com/NyxFoundation/snappy-asm", rev = "fda485205cdad36f63f32ab1a6b95b1c3abda6d1" }
 ```
 
 Pin a commit whose `proofs-and-audit` and `rust-crate` checks have both succeeded.
-Check the example revision's [native](https://github.com/NyxFoundation/snappy-asm/actions/runs/52964111265)
-and [Rust](https://github.com/NyxFoundation/snappy-asm/actions/runs/52964111290)
+Check the example revision's [native](https://github.com/NyxFoundation/snappy-asm/actions/runs/52979669560)
+and [Rust](https://github.com/NyxFoundation/snappy-asm/actions/runs/52979669583)
 CI results before use. For production adoption, also require that revision to be in
 `master` history. The revision above is an example, not an approval to deploy. Repository branch protection is managed by the owner.
 
@@ -58,6 +58,7 @@ python3 scripts/check_git_consumer.py
 lake build
 lake env lean scripts/Audit.lean
 python3 scripts/check_audit.py
+python3 scripts/check_contract_lock.py
 python3 scripts/check_kernel.py
 python3 scripts/check_generated.py
 python3 tests/x86-64/check_table_image.py --cc gcc

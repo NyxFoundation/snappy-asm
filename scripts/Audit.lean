@@ -14,12 +14,6 @@ set_option maxRecDepth 8192
 -- A missing theorem or an added validity/success assumption must fail here.
 namespace SnappyAsm.Audit
 
--- Every contract below rests on this definition, which Kraken no longer provides.
-example : @Kraken.Executable.ProcSpec = fun (e : Executable) (entry ra : Int64)
-    (Pre : MachineData → Prop) (Post : MachineData → MachineData → Prop) =>
-  ∀ t : MachineData, Pre t →
-    Eventually (step1 e) (fun st => st.pc = ra ∧ Post t st.data) ⟨t, entry⟩ := rfl
-
 def ReadContract (P : Program) : Prop :=
   ∀ [WellFormedLayout P]
     (C : List UInt8) (a b c : UInt8) (p : BitVec 64) (ra : Int64)
@@ -152,6 +146,14 @@ def certifiedEntrypoints : List CertifiedEntrypoint :=
 -- Every emitted name/program has exactly the independently typed certificate above.
 example : Exports.entries = certifiedEntrypoints.map (·.entry) := rfl
 
+/-- The final theorems themselves. Their statements and the contracts above say the same, and both
+are roots of the inventory below. -/
+def finalTheorems : List Lean.Name :=
+  [``U24.readU24_spec, ``U24.writeU24_spec, ``Crc.maskedCrc32c_spec, ``CrcFold.maskedCrc32c_spec,
+   ``CrcFold.copyCrc32c_spec, ``Block.Length.blockLength_spec, ``Block.decompressBlock_spec]
+
+example : finalTheorems.length = certifiedEntrypoints.length := rfl
+
 end SnappyAsm.Audit
 
 -- Apply each actual final theorem to a fully constructed call and concrete layout.
@@ -260,3 +262,166 @@ run_cmd do
   if audited = 0 then
     throwError "No Snappy declarations were audited"
   logInfo m!"Audited {audited} Snappy declarations"
+
+/-! ## The definitions the contracts are made of
+
+A contract that names a definition says less when that definition gets weaker, and nothing above
+notices. So every definition of this repository that a final statement reaches is written out here,
+and `check_contract_lock.py` compares it with `contracts.lock`. Definitions of Kraken and Lean are
+fixed by the revisions in that file. -/
+
+namespace SnappyAsm.Audit.Inventory
+open Lean
+
+/-- An expression as numbered lines, one for each different subterm. Names of bound variables and
+universe parameters are left out, and so are proofs that are theorems. -/
+structure Writer where
+  find : Name → Option ConstantInfo
+  parameters : List Name
+  seen : Std.HashMap Expr Nat := {}
+  lines : Array String := #[]
+  constants : NameSet := {}
+
+abbrev Write := StateM Writer
+
+def Write.level (parameters : List Name) : Level → String
+  | .zero => "0"
+  | .succ l => s!"(+ {Write.level parameters l})"
+  | .max a b => s!"(max {Write.level parameters a} {Write.level parameters b})"
+  | .imax a b => s!"(imax {Write.level parameters a} {Write.level parameters b})"
+  | .param name => s!"u{parameters.idxOf name}"
+  | .mvar _ => "?"
+
+def Write.constant (name : Name) : Write Unit :=
+  modify fun s => {s with constants := s.constants.insert name}
+
+partial def Write.expression (e : Expr) : Write Nat := do
+  if let .mdata _ inner := e then return ← Write.expression inner
+  if let some index := (← get).seen[e]? then return index
+  let line ← match e with
+    | .bvar index => pure s!"bound {index}"
+    | .sort level => return ← finish (s!"sort {Write.level (← get).parameters level}")
+    | .const name levels =>
+      if let some (.thmInfo _) := (← get).find name then pure "proof" else
+        Write.constant name
+        pure s!"constant {name} {levels.map (Write.level (← get).parameters)}"
+    | .app f a => pure s!"apply {← Write.expression f} {← Write.expression a}"
+    | .lam _ t b _ => pure s!"function {← Write.expression t} {← Write.expression b}"
+    | .forallE _ t b _ => pure s!"forall {← Write.expression t} {← Write.expression b}"
+    | .letE _ t v b _ =>
+      pure s!"let {← Write.expression t} {← Write.expression v} {← Write.expression b}"
+    | .lit (.natVal n) => pure s!"number {n}"
+    | .lit (.strVal text) => pure s!"text {repr text}"
+    | .proj name index e =>
+      Write.constant name
+      pure s!"field {name} {index} {← Write.expression e}"
+    | _ => pure "open term"
+  finish line
+where
+  finish (line : String) : Write Nat := do
+    let index := (← get).lines.size
+    modify fun s => {s with seen := s.seen.insert e index, lines := s.lines.push line}
+    return index
+
+/-- What a declaration says, and the constants it says it with. -/
+def content (find : Name → Option ConstantInfo) (info : ConstantInfo) : String × String × NameSet :=
+  let write : Write String := do
+    let type ← Write.expression info.type
+    match info with
+    | .defnInfo d => return s!"definition {type} {← Write.expression d.value}"
+    | .opaqueInfo d => return s!"opaque {type} {← Write.expression d.value}"
+    | .thmInfo _ => return s!"theorem {type}"
+    | .axiomInfo _ => return s!"axiom {type}"
+    | .quotInfo _ => return s!"quotient {type}"
+    | .inductInfo d =>
+      d.ctors.forM Write.constant
+      return s!"inductive {type} {d.numParams} {d.numIndices} {d.ctors}"
+    | .ctorInfo d =>
+      Write.constant d.induct
+      return s!"constructor {type} {d.induct} {d.cidx} {d.numParams} {d.numFields}"
+    | .recInfo d =>
+      let rules ← d.rules.mapM fun rule => do
+        Write.constant rule.ctor
+        return s!"({rule.ctor} {rule.nfields} {← Write.expression rule.rhs})"
+      return s!"recursor {type} {d.numParams} {d.numIndices} {d.numMotives} {d.numMinors} {rules}"
+  let (last, state) := write.run {find, parameters := info.levelParams}
+  let kind := (last.takeWhile (· != ' ')).toString
+  (kind, "\n".intercalate (state.lines.push last).toList, state.constants)
+
+structure Item where
+  kind : String
+  content : String
+  deriving BEq
+
+/-- Everything `owned` that the roots reach, with its content. -/
+partial def collect (find : Name → Option ConstantInfo) (owned : Name → Bool) (roots : List Name) :
+    Std.TreeMap String Item × NameSet := Id.run do
+  let mut found : Std.TreeMap String Item := {}
+  let mut names : NameSet := {}
+  let mut pending := roots
+  while h : pending ≠ [] do
+    let name := pending.head h
+    pending := pending.tail
+    if names.contains name then continue
+    names := names.insert name
+    if let some info := find name then
+      let (kind, text, constants) := content find info
+      found := found.insert name.toString ⟨kind, text⟩
+      for next in constants do
+        if owned next && !names.contains next then pending := next :: pending
+  return (found, names)
+
+/-- The same declaration saying as little as its form allows. -/
+def weakened (info : ConstantInfo) : ConstantInfo :=
+  let rec weakest : Expr → Expr
+    | .forallE n t b i => .lam n t (weakest b) i
+    | .sort .zero => mkConst ``True
+    | _ => mkConst ``PUnit.unit [1]
+  match info with
+  | .defnInfo d => .defnInfo {d with value := weakest d.type}
+  | .opaqueInfo d => .opaqueInfo {d with value := weakest d.type}
+  | .inductInfo d => .inductInfo {d with ctors := d.ctors.drop 1}
+  | .ctorInfo d => .ctorInfo {d with type := mkConst ``True}
+  | .recInfo d => .recInfo {d with rules := d.rules.drop 1}
+  | .thmInfo d => .thmInfo {d with type := mkConst ``True}
+  | other => other
+
+/-- The constants of a declaration as Lean itself lists them, to check the writer against. -/
+def expected (find : Name → Option ConstantInfo) (info : ConstantInfo) : NameSet := Id.run do
+  let mut used : NameSet := info.type.getUsedConstantsAsSet
+  if let .defnInfo d := info then used := used.union d.value.getUsedConstantsAsSet
+  if let .opaqueInfo d := info then used := used.union d.value.getUsedConstantsAsSet
+  return used.filter fun name => !(find name matches some (.thmInfo _))
+
+def json (items : Std.TreeMap String Item) : Json :=
+  Json.mkObj <| items.toList.map fun (name, item) =>
+    (name, Json.arr #[item.kind, item.content])
+
+run_cmd do
+  let some path ← IO.getEnv "SNAPPY_CONTRACT_INVENTORY" | return
+  let env ← getEnv
+  let find (name : Name) := env.find? name
+  let owned (name : Name) : Bool := match env.getModuleIdxFor? name with
+    | some index => (`SnappyAsm).isPrefixOf env.header.moduleNames[index.toNat]!
+    | none => true
+  let roots := ``certifiedEntrypoints :: finalTheorems
+  let (items, names) := collect find owned roots
+  for name in names do
+    let some info := find name | throwError "Unknown constant {name}"
+    if info matches .axiomInfo _ then throwError "Axiom in a contract: {name}"
+    let missed := (expected find info).filter fun used => owned used && !names.contains used
+    unless missed.isEmpty do throwError "The inventory misses {missed.toList} of {name}"
+  -- With `all`, weaken each definition in turn and say how the inventory changes.
+  let mut changes : Array Json := #[]
+  if (← IO.getEnv "SNAPPY_CONTRACT_WEAKEN") == some "all" then
+    for name in names do
+      let changed (other : Name) := if other == name then (find name).map weakened else find other
+      let (after, _) := collect changed owned roots
+      let new := after.filter fun key item => items[key]? != some item
+      let gone := items.keys.filter fun key => !after.contains key
+      changes := changes.push <| Json.mkObj
+        [("name", name.toString), ("changed", json new), ("gone", toJson gone)]
+  IO.FS.writeFile path <| Json.compress <| Json.mkObj [("items", json items), ("changes", .arr changes)]
+  logInfo m!"The contracts are made of {items.size} declarations of this repository"
+
+end SnappyAsm.Audit.Inventory

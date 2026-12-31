@@ -86,7 +86,7 @@ def main():
         directory = Path(directory)
         binary = compile_benchmark(args.cc, directory)
         latest = results(binary, source, args.filter)
-        assert args.filter or len(latest) == 66
+        assert args.filter or len(latest) == 68
         failures = [(r["class"], r["round"], r["ratio"], r["added_ns"])
                     for r in latest.values() if not r["accepted"]]
         assert not failures, f"Block speed gate (>=4096 bytes: ratio >=0.4; smaller: added <=50 ns): {failures}"

@@ -251,6 +251,22 @@ The initial goldilocks-asm/common-step provenance remains in
 The model/printer/assembler/linker/loader trust boundary is that of the CRC entries,
 including the premise that the linked table holds the emitted bytes. There
 is no instruction extension beyond SSE2 and no proof axiom.
+
+### Definitions under the contracts
+
+A final theorem can promise less without its text changing, when a definition it names gets
+weaker. `scripts/contracts.lock` therefore holds a hash of every declaration of this repository
+that a final statement or an audited contract reaches, for all seven entries: specifications,
+programs, `ProcSpec`, `writable` and everything they use. `Audit.lean` collects them from the
+elaborated theorems, and `check_contract_lock.py` fails when one is changed, added or removed.
+The definitions of Kraken and Lean are fixed by the revisions in the same file. After a
+deliberate change, `check_contract_lock.py --write` renews the file, and its difference shows a
+reviewer which definitions moved.
+
+The check is itself checked. Each of the 194 declarations is weakened in turn, a proposition to
+`True` for example, and the comparison has to name it. For every entry, one definition is also
+weakened in its source and compiled; four of these seven pass the rest of the audit.
+
 Kernel replay independently checks all owned compiled declarations and the
 freshly compiled contract audit, including the concrete nonempty length and
 block calls. Audit negative controls remove or weaken both new final theorems,
