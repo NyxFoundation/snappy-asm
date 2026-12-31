@@ -18,18 +18,18 @@ theorem first_two_words (B : List UInt8) (hl : 16 ≤ B.length) :
   simpa using (List.take_add (l := B) (i := 8) (j := 8)).symm
 
 section
-variable [WellFormedLayout program]
-local notation "exe" => Kraken.Program.toExecutable program
+variable [WellFormedLayout tableProgram]
+local notation "exe" => Kraken.Program.toExecutable tableProgram
 
 theorem bulk_head_exec (s : MachineData) (B : List UInt8) (p : BitVec 64)
     (R : Mem 64 → Prop) (hm : s.dmem =⋆ Eq (B.At p) ⋆ R)
     (hl : 16 ≤ B.length) (hu : B.length ≤ 2 ^ 64)
     (hsi : s.regs.rsi.toBitVec = p) :
     Eventually (step1 exe)
-      (fun st => workSaved st.data = workSaved s ∧ st.pc = (exe).addrOf 13 ∧
+      (fun st => workSaved st.data = workSaved s ∧ st.pc = (exe).addrOf 9 ∧
         st.data.regs.rax.toBitVec = qwordAt B 0 ^^^ s.regs.r10.toBitVec ∧
         st.data.regs.rdx.toBitVec = qwordAt B 1 ∧
-        st.data.regs.r10 = 0 ∧ st.data.regs.r9 = 0) ⟨s, (exe).addrOf 7⟩ := by
+        st.data.regs.r10 = 0 ∧ st.data.regs.r9 = 0) ⟨s, (exe).addrOf 3⟩ := by
   refine label_step rfl ?_
   refine load_step 0 rfl hm (by omega) hu ?_ ?_
   · change s.regs.rsi.toBitVec + 0#64 = p + 0#64; rw [hsi]
@@ -48,9 +48,9 @@ theorem bulk_head_exec (s : MachineData) (B : List UInt8) (p : BitVec 64)
 
 theorem combine_exec (s : MachineData) :
     Eventually (step1 exe)
-      (fun st => workSaved st.data = workSaved s ∧ st.pc = (exe).addrOf 60 ∧
+      (fun st => workSaved st.data = workSaved s ∧ st.pc = (exe).addrOf 56 ∧
         st.data.regs.r10.toBitVec = ((s.regs.r10.toBitVec.setWidth 32 ^^^
-          s.regs.r9.toBitVec.setWidth 32).zeroExtend 64)) ⟨s, (exe).addrOf 59⟩ := by
+          s.regs.r9.toBitVec.setWidth 32).zeroExtend 64)) ⟨s, (exe).addrOf 55⟩ := by
   refine xor32_step rfl ?_
   intro f
   exact Eventually.done _ ⟨rfl, rfl, rfl⟩
@@ -61,9 +61,9 @@ theorem bulk_exec (s : MachineData) (B : List UInt8) (p table : BitVec 64)
     (hp : s.regs.r8.toBitVec = table) (c : BitVec 32)
     (hc : s.regs.r10.toBitVec = c.zeroExtend 64) :
     Eventually (step1 exe)
-      (fun st => workSaved st.data = workSaved s ∧ st.pc = (exe).addrOf 60 ∧
+      (fun st => workSaved st.data = workSaved s ∧ st.pc = (exe).addrOf 56 ∧
         st.data.regs.r10.toBitVec = (crcBytes c (B.take 16)).zeroExtend 64)
-      ⟨s, (exe).addrOf 7⟩ := by
+      ⟨s, (exe).addrOf 3⟩ := by
   refine eventually_trans _ _ _ _ (bulk_head_exec s B p _ hm hl hu hsi) ?_
   rintro ⟨t, pc⟩ ⟨ht, rfl, ha, hb, h10, h9⟩
   dsimp only at ha hb
