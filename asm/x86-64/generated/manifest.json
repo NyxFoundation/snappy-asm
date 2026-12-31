@@ -1,8 +1,10 @@
 {
   "asm/x86-64/generated/block-length.s": "878e447990873ba39bf449b015ea0ce12b31818a65d30e948ef6fb2de8d12d47",
+  "asm/x86-64/generated/copy-crc32c-clmul.s": "cc9d2162cb809764aaa3998bc9e072c60d3a0bd7c2b030ba814e5933d6721f36",
   "asm/x86-64/generated/decompress-block.s": "3584e8d561cb2d26c8d1b204c7443b31fe8dab29eb68adf80daced5f6f52f5fb",
+  "asm/x86-64/generated/masked-crc32c-clmul.s": "8cbf1b791b164aadbb3a572b186146fff77763f243b39575b6d604e6a7953443",
   "asm/x86-64/generated/masked-crc32c.s": "8de5d72732f6b52c4775b9f3b63b28bde8f19562df91583609f513f77d3679b4",
   "asm/x86-64/generated/read-u24.s": "a2d45417854d76d286429034f6b333d63b28b8f0da55fe50eff37a1a3142a528",
   "asm/x86-64/generated/write-u24.s": "f746de2e46de89b4dccf0934e5f019604b1007a6a0519741259e2d81ee69c0c7",
-  "include/nyx_snappy.h": "e789a903252e16407496389d9fc6bc660b83a359b8a82a9ec83ac8952a629dc4"
+  "include/nyx_snappy.h": "35d22818710e7951099ecf934ff29042c431749fa5ac7b45916d255651254ada"
 }

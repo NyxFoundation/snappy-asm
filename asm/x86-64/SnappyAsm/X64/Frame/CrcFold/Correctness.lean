@@ -186,38 +186,47 @@ theorem program_exec (C B O : List UInt8) (r : BitVec 64) (ra : Int64) (R : Mem 
 
 end
 
+section
+variable [WellFormedLayout (program false)]
+local notation "exe" => Kraken.Program.toExecutable (program false)
+
 /-- The checksum entry: every input, the same result as the table program, and nothing else in
 memory changed but the three result words. -/
-theorem maskedCrc32c_spec [layout : WellFormedLayout (program false)]
-    (C B : List UInt8) (p : BitVec 64) (ra : Int64) (R : Mem 64 → Prop) (hC : C.length = 256)
-    (hB : B.length = (qwordAt C 11).toNat) :
-    let e := Kraken.Program.toExecutable (program false)
-    e.ProcSpec (e.addrOf 0) ra
+theorem maskedCrc32c_spec (C B : List UInt8) (p : BitVec 64) (ra : Int64)
+    (R : Mem 64 → Prop) (hC : C.length = 256) (hB : B.length = (qwordAt C 11).toNat) :
+    (exe).ProcSpec ((exe).addrOf 0) ra
       (fun s => SysV.Call 0 (Eq (C.At p) ⋆ (Eq (B.At (qwordAt C 10)) ⋆
-        (Eq (crcTableBytes.At (e.addrOf 244).toBitVec) ⋆ R))) ra s ∧ s.regs.rdi.toBitVec = p)
+        (Eq (crcTableBytes.At ((exe).addrOf 244).toBitVec) ⋆ R))) ra s ∧
+        s.regs.rdi.toBitVec = p)
       (fun s t => SysV.Ret 0
         (Eq ((writeResults C 0#64 ((maskedCrc32c B).zeroExtend 64) (qwordAt C 11)).At p) ⋆
           (Eq (B.At (qwordAt C 10)) ⋆
-            (Eq (crcTableBytes.At (e.addrOf 244).toBitVec) ⋆ R))) ra s t ∧ t.regs.rax = 0) := by
-  rintro e s ⟨hc, hdi⟩
+            (Eq (crcTableBytes.At ((exe).addrOf 244).toBitVec) ⋆ R))) ra s t ∧ t.regs.rax = 0) := by
+  rintro s ⟨hc, hdi⟩
   exact program_exec (copy := false) C B [] p ra R hC hB nofun s hc hdi
+
+end
+
+section
+variable [WellFormedLayout (program true)]
+local notation "exe" => Kraken.Program.toExecutable (program true)
 
 /-- The copying entry also leaves the input bytes in an output of the same length, which must be
 separate from the input. -/
-theorem copyCrc32c_spec [layout : WellFormedLayout (program true)]
-    (C B output : List UInt8) (p : BitVec 64) (ra : Int64) (R : Mem 64 → Prop)
-    (hC : C.length = 256) (hB : B.length = (qwordAt C 11).toNat)
+theorem copyCrc32c_spec (C B output : List UInt8) (p : BitVec 64) (ra : Int64)
+    (R : Mem 64 → Prop) (hC : C.length = 256) (hB : B.length = (qwordAt C 11).toNat)
     (hO : output.length = (qwordAt C 11).toNat) :
-    let e := Kraken.Program.toExecutable (program true)
-    e.ProcSpec (e.addrOf 0) ra
+    (exe).ProcSpec ((exe).addrOf 0) ra
       (fun s => SysV.Call 0 (Eq (C.At p) ⋆ (Eq (B.At (qwordAt C 10)) ⋆
         (Eq (output.At (qwordAt C 12)) ⋆
-          (Eq (crcTableBytes.At (e.addrOf 284).toBitVec) ⋆ R)))) ra s ∧ s.regs.rdi.toBitVec = p)
+          (Eq (crcTableBytes.At ((exe).addrOf 284).toBitVec) ⋆ R)))) ra s ∧
+        s.regs.rdi.toBitVec = p)
       (fun s t => SysV.Ret 0
         (Eq ((writeResults C 0#64 ((maskedCrc32c B).zeroExtend 64) (qwordAt C 11)).At p) ⋆
           (Eq (B.At (qwordAt C 10)) ⋆ (Eq (B.At (qwordAt C 12)) ⋆
-            (Eq (crcTableBytes.At (e.addrOf 284).toBitVec) ⋆ R)))) ra s t ∧ t.regs.rax = 0) := by
-  rintro e s ⟨hc, hdi⟩
+            (Eq (crcTableBytes.At ((exe).addrOf 284).toBitVec) ⋆ R)))) ra s t ∧ t.regs.rax = 0) := by
+  rintro s ⟨hc, hdi⟩
   exact program_exec (copy := true) C B output p ra R hC hB (fun _ => hO.trans hB.symm) s hc hdi
 
+end
 end SnappyAsm.X64.Frame.CrcFold
