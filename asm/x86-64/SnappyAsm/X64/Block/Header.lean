@@ -4,6 +4,8 @@ import SnappyAsm.X64.Block.Length.Bounds
 
 namespace SnappyAsm.X64.Block
 
+open Kraken.X64
+
 instance : Length.CoreLayout program where
   entry := ⟨symbol, rfl⟩
   code := by

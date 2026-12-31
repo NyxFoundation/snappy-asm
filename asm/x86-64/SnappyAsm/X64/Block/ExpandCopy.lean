@@ -1,6 +1,8 @@
 import SnappyAsm.X64.Block.ExpandPost
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open Std.ExtHashMap
 open SnappyAsm.Spec.Block

@@ -3,6 +3,8 @@ import SnappyAsm.X64.Block.ExpandCopyGuard
 import SnappyAsm.Spec.Block.Advance
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open SnappyAsm.Spec.Block
 set_option maxRecDepth 10000

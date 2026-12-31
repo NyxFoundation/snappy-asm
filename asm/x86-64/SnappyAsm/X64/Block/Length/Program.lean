@@ -10,6 +10,8 @@ All other words are opaque and preserved. Only caller-saved registers are used. 
 
 namespace SnappyAsm.X64.Block.Length
 
+open Kraken.X64
+
 def symbol : String := "nyx_snappy_v1_block_length"
 def label (name : String) : String := ".Lsnappy_length_" ++ name
 abbrev mark (name : String) : Directive := .label (label name)

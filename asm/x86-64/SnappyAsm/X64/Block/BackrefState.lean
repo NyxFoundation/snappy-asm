@@ -2,6 +2,8 @@ import SnappyAsm.X64.Block.CopyState
 import SnappyAsm.Spec.Block.CopyPeriod
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Std.ExtHashMap
 
 /-- Backreference paths preserve the input cursor as well as the body state. -/

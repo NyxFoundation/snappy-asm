@@ -2,6 +2,8 @@ import SnappyAsm.X64.Block.BackrefState
 import SnappyAsm.X64.Block.CopyGuard
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 set_option maxRecDepth 10000
 set_option maxHeartbeats 2000000

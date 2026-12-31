@@ -1,6 +1,8 @@
 import SnappyAsm.X64.Block.CopyOne
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 set_option maxRecDepth 10000
 set_option maxHeartbeats 4000000
@@ -36,8 +38,7 @@ theorem shl32_step {a : Reg64}
   kstep 0
   tactic =>
   simp (config := { zetaDelta := true }) only
-  intro af of
-  simpa [Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
+  simpa [Kraken.Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
     BitVec.take, BitVec.drop] using next _
 
 end

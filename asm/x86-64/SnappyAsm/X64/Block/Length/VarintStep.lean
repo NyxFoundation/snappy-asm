@@ -4,6 +4,8 @@ import SnappyAsm.X64.Common.Machine.Bytes
 
 namespace SnappyAsm.X64.Block.Length
 
+open Kraken.X64
+
 open Kraken (WellFormedLayout)
 
 set_option maxRecDepth 100000

@@ -2,6 +2,8 @@ import SnappyAsm.X64.Block.Length.Program
 
 namespace SnappyAsm.X64.Block.Length
 
+open Kraken.X64
+
 /-- A syntactic certificate for reusing the exact preamble instruction block
 inside a larger Program. Public final theorems instantiate every field. -/
 class CoreLayout (P : Program) : Prop where

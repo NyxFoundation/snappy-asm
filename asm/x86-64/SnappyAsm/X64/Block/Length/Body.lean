@@ -3,6 +3,8 @@ import SnappyAsm.X64.Block.Length.Epilogue
 
 namespace SnappyAsm.X64.Block.Length
 
+open Kraken.X64
+
 open Kraken (WellFormedLayout)
 open SnappyAsm.Spec.Block.Length
 

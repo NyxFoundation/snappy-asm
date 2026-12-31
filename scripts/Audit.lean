@@ -13,6 +13,12 @@ set_option maxRecDepth 8192
 -- A missing theorem or an added validity/success assumption must fail here.
 namespace SnappyAsm.Audit
 
+-- Every contract below rests on this definition, which Kraken no longer provides.
+example : @Kraken.Executable.ProcSpec = fun (e : Executable) (entry ra : Int64)
+    (Pre : MachineData → Prop) (Post : MachineData → MachineData → Prop) =>
+  ∀ t : MachineData, Pre t →
+    Eventually (step1 e) (fun st => st.pc = ra ∧ Post t st.data) ⟨t, entry⟩ := rfl
+
 def ReadContract (P : Program) : Prop :=
   ∀ [WellFormedLayout P]
     (C : List UInt8) (a b c : UInt8) (p : BitVec 64) (ra : Int64)

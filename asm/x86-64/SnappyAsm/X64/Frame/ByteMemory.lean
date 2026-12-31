@@ -2,6 +2,8 @@ import SnappyAsm.X64.Common.Machine.Bytes
 
 namespace SnappyAsm.X64.Frame
 
+open Kraken.X64
+
 open Kraken (WellFormedLayout)
 open Std.ExtHashMap
 
@@ -50,7 +52,7 @@ theorem store_head_step {a : Reg64} {d : Int64} (b : UInt8)
       Runs ⟨stateOf s g f m', (exe).addrOf (i + 1)⟩) :
     Runs ⟨stateOf s g f m, (exe).addrOf i⟩ := by
   refine step_at hd ?_
-  simp only [Directive.interp, Instr.interp, Effects.All,
+  simp only [Directive.interp, Instr.interp, Kraken.Effects.All,
     Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set, stateOf, hv]
   change (MachineData.store (stateOf s g f m) _ b.toBitVec _).All _
   have hp := addr_eq _ _ d ha
@@ -58,7 +60,7 @@ theorem store_head_step {a : Reg64} {d : Int64} (b : UInt8)
   letI : AddressSize := ⟨.W64⟩
   change ((at_ a d).interp g ((exe).addrOf i...(exe).addrOf (i + 1))).zeroExtend 64 = p at hp
   rw [hp, store_sep (stateOf s g f m) p .W8 b.toBitVec _ [old] _
-    (head_sep hm hl) rfl, Effects.All_require_write_access]
+    (head_sep hm hl) rfl, Kraken.Effects.All_require_write_access]
   have hout := Mem.storeInt_sep p 1 [old] _ m ⟨head_sep hm hl, rfl⟩ b.toBitVec.toInt
   rw [byte_bytes] at hout
   exact h _ (join_head hout hl)

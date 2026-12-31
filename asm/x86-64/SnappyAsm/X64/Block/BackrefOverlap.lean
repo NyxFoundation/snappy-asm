@@ -2,6 +2,8 @@ import SnappyAsm.X64.Block.BackrefTail
 import SnappyAsm.X64.Block.Overlap
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open SnappyAsm.Spec.Block
 set_option maxRecDepth 10000

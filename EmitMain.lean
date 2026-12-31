@@ -6,7 +6,7 @@ import Kraken.X64.PrintATT
 open SnappyAsm.X64.Frame
 
 /-- Only ELF metadata surrounds the exact Program used by the machine theorem. -/
-def emitFunction (name : String) (program : Program) : String :=
+def emitFunction (name : String) (program : Kraken.X64.Program) : String :=
   String.intercalate "\n"
     [".text", s!".globl {name}", s!".type {name}, @function",
      ".p2align 6", Kraken.X64.toATT program, s!".size {name}, .-{name}",

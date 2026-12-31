@@ -2,6 +2,8 @@ import SnappyAsm.X64.Frame.Crc.Bulk
 import SnappyAsm.X64.Frame.Crc.TailByte
 
 namespace SnappyAsm.X64.Frame.Crc
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 
 section

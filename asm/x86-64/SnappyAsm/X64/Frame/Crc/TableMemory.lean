@@ -3,6 +3,8 @@ import SnappyAsm.X64.Frame.Crc.Program
 import SnappyAsm.Spec.CrcSerialization
 
 namespace SnappyAsm.X64.Frame.Crc
+
+open Kraken.X64
 open SnappyAsm.Spec Std.ExtHashMap
 
 def DwordRest (B : List UInt8) (p : BitVec 64) (offset : Nat) (R : Mem 64 → Prop) :=
@@ -48,7 +50,7 @@ theorem all_table_load {s : MachineData} {p : BitVec 64} {R : Mem 64 → Prop}
   have hc : ((crcTableBytes.drop (4 * (256 * slice + index))).take 4).length = 4 := by
     simp only [List.length_take, List.length_drop]; omega
   rw [load_sep s _ .W32 ret _ _ (dword_sep _ hm hl (by rw [crcTableBytes_length]; decide)) hc,
-    Effects.All_require_read_access, crcTableBytes_word slice index hs hi]
+    Kraken.Effects.All_require_read_access, crcTableBytes_word slice index hs hi]
   exact h
 
 theorem index4_eq (g b a : BitVec 64) (d : Int64) (h : g + b * 4#64 + d.toBitVec = a) :

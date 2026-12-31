@@ -2,6 +2,8 @@ import SnappyAsm.X64.Frame.ByteMemory
 import SnappyAsm.Spec.Block.Bounds
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Std.ExtHashMap
 
 /-- An arbitrary byte slice, not an aligned quadword index. -/

@@ -1,6 +1,8 @@
 import SnappyAsm.X64.Block.BackrefState
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open SnappyAsm.Spec.Block
 
 /-- Two writes whose union is exactly the requested range may overlap. -/

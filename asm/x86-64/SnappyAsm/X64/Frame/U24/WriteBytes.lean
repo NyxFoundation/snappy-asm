@@ -5,6 +5,8 @@ import SnappyAsm.X64.Frame.Shifts
 open SnappyAsm.Spec
 
 namespace SnappyAsm.X64.Frame.U24
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open Std.ExtHashMap
 
