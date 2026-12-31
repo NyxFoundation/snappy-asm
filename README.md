@@ -35,15 +35,14 @@ until the complete receive path matches or exceeds snap on every tested CPU.
 
 ```toml
 [dependencies]
-snappy-asm = { git = "https://github.com/NyxFoundation/snappy-asm", rev = "6f42c6e5ad06c145bd42297854c1c3ea651305a9" }
+snappy-asm = { git = "https://github.com/NyxFoundation/snappy-asm", rev = "4e0a4c800c46601ae093a58d48fff163262708bc" }
 ```
 
 Pin a commit whose `proofs-and-audit` and `rust-crate` checks have both succeeded.
-Check the example revision's [native](https://github.com/NyxFoundation/snappy-asm/actions/runs/52904736355)
-and [Rust](https://github.com/NyxFoundation/snappy-asm/actions/runs/52904736269)
+Check the example revision's [native](https://github.com/NyxFoundation/snappy-asm/actions/runs/52964111265)
+and [Rust](https://github.com/NyxFoundation/snappy-asm/actions/runs/52964111290)
 CI results before use. For production adoption, also require that revision to be in
-`master` history. The example remains on the unmerged review branch; it is not
-an approval to deploy. Repository branch protection is managed by the owner.
+`master` history. The revision above is an example, not an approval to deploy. Repository branch protection is managed by the owner.
 
 ```sh
 cargo test --locked --all-targets
