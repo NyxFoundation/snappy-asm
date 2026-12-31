@@ -165,12 +165,16 @@ fn should_hold_only_what_arrived_when_the_peer_stalls_anywhere() {
         // The thread keeps its scratch buffer; it is not the peer's to hold.
         block_on(receive_by(input, &mut Stream::new(&wire, usize::MAX, false), 1 << 20, native)).unwrap();
         let stalls = (0..wire.len()).step_by(if cfg!(miri) { 4_001 } else { 101 });
-        for stall in stalls {
-            let mut stream = Stream { stall, ..Stream::new(&wire, usize::MAX, false) };
+        for (stall, pending) in stalls.flat_map(|stall| [(stall, false), (stall, true)]) {
+            let chunk = if pending { 4096 } else { usize::MAX };
+            let mut stream = Stream { stall, ..Stream::new(&wire, chunk, pending) };
             let waker = noop_waker();
             let before = LIVE.with(Cell::get);
             let mut future = Box::pin(receive_by(input, &mut stream, 1 << 20, native));
-            assert!(pin!(future.as_mut()).poll(&mut Context::from_waker(&waker)).is_pending());
+            // More polls than there are reads, so that the stream stands at `stall`.
+            for _ in 0..if pending { stall + 2 } else { 1 } {
+                assert!(pin!(future.as_mut()).poll(&mut Context::from_waker(&waker)).is_pending());
+            }
             let held = LIVE.with(Cell::get) - before - size_of_val(&*future);
             let verified = verified_before(&wire, stall);
             let bound = match input {

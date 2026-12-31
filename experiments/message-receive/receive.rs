@@ -211,7 +211,8 @@ fn poll_units<T: AsyncRead + Unpin>(
             &held[..]
         };
         let status = advance(state, native, input, output, cap)?;
-        held.clear();
+        // Not `clear`: a finished unit must not leave its room with a waiting stream.
+        *held = Vec::new();
         if status == DONE { return Poll::Ready(Ok(())); }
     }
 }

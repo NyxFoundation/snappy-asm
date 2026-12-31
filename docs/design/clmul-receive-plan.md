@@ -101,7 +101,7 @@ Each artifact holds the machine load sampled every five seconds.
 
 Kraken cannot model the callbacks of the prototype above. `resumable` is the same work as
 a step that returns to Rust for every unit of input, following [the
-contract](message-receive-proposal.md), with a real asynchronous adapter around it. It is
+contract](receive-step.md), with a real asynchronous adapter around it. It is
 compared with the unchanged Verity reader, including its loop to the end of the stream.
 
 | CPU, data | Block | Envelope with transactions | Column | Smaller messages |
