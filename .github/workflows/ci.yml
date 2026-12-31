@@ -29,6 +29,8 @@ jobs:
         run: |
           lake env lean scripts/Audit.lean
           python3 scripts/check_audit.py
+      - name: Replay all owned declarations and audit certificates through the kernel
+        run: python3 scripts/check_kernel.py
       - name: Reproduce released assembly twice and verify hashes
         run: python3 scripts/check_generated.py
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
@@ -36,9 +38,15 @@ jobs:
           toolchain: 1.97.1
       - name: Compile the public header as C and C++
         run: python3 tests/x86-64/check_header.py
+      - name: Check C and Rust linked table bytes, permissions and relocations
+        run: |
+          python3 tests/x86-64/check_table_image.py --cc gcc
+          python3 tests/x86-64/check_table_image.py --cc clang
       - name: Build independent snap reference
         run: cargo build --locked --release --manifest-path tests/oracle/Cargo.toml
       - name: GCC native refinement checks and negative controls
         run: python3 tests/x86-64/check.py --cc gcc
       - name: Clang native refinement checks and negative controls
         run: python3 tests/x86-64/check.py --cc clang
+      - name: Compare CRC throughput with pinned snap software tables
+        run: python3 tests/x86-64/benchmark.py --cc gcc

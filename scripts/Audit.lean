@@ -1,51 +1,100 @@
 import SnappyAsm
 import SnappyAsm.X64
+import SnappyAsm.X64.Frame.Concrete
 import Lean.Util.CollectAxioms
 
 open Kraken (WellFormedLayout)
 open Kraken.X64 Kraken.X64.Stack Kraken.X64.SysV
 open SnappyAsm.Spec SnappyAsm.X64 SnappyAsm.X64.Frame Std.ExtHashMap
 
+set_option maxRecDepth 8192
+
 -- Keep these complete contracts independent of the theorem declarations.
 -- A missing theorem or an added validity/success assumption must fail here.
-section
-local notation "readExe" => Kraken.Program.toExecutable U24.readProgram
-local notation "writeExe" => Kraken.Program.toExecutable U24.writeProgram
-local notation "crcExe" => Kraken.Program.toExecutable Crc.program
+namespace SnappyAsm.Audit
 
-example [WellFormedLayout U24.readProgram]
+def ReadContract (P : Program) : Prop :=
+  ∀ [WellFormedLayout P]
     (C : List UInt8) (a b c : UInt8) (p : BitVec 64) (ra : Int64)
-    (R : Mem 64 → Prop) (hC : C.length = 256) :
-    (readExe).ProcSpec ((readExe).addrOf 0) ra
+    (R : Mem 64 → Prop) (_hC : C.length = 256),
+    (Kraken.Program.toExecutable P).ProcSpec ((Kraken.Program.toExecutable P).addrOf 0) ra
       (fun s => SysV.Call 0 (Eq (C.At p) ⋆
         (Eq ([a, b, c].At (qwordAt C 10)) ⋆ R)) ra s ∧ s.regs.rdi.toBitVec = p)
       (fun s t => SysV.Ret 0 (Eq ((writeResults C 0#64 (readU24 a b c) 3#64).At p) ⋆
-        (Eq ([a, b, c].At (qwordAt C 10)) ⋆ R)) ra s t ∧ t.regs.rax = 0) :=
-  U24.readU24_spec C a b c p ra R hC
+        (Eq ([a, b, c].At (qwordAt C 10)) ⋆ R)) ra s t ∧ t.regs.rax = 0)
 
-example [WellFormedLayout U24.writeProgram]
+def WriteContract (P : Program) : Prop :=
+  ∀ [WellFormedLayout P]
     (C : List UInt8) (a b c : UInt8) (p : BitVec 64) (ra : Int64)
-    (R : Mem 64 → Prop) (hC : C.length = 256) :
-    (writeExe).ProcSpec ((writeExe).addrOf 0) ra
+    (R : Mem 64 → Prop) (_hC : C.length = 256),
+    (Kraken.Program.toExecutable P).ProcSpec ((Kraken.Program.toExecutable P).addrOf 0) ra
       (fun s => SysV.Call 0 (Eq (C.At p) ⋆
         (Eq ([a, b, c].At (qwordAt C 11)) ⋆ R)) ra s ∧ s.regs.rdi.toBitVec = p)
       (fun s t => SysV.Ret 0
         (Eq ((writeResults C (U24.writeStatus (qwordAt C 10))
           (U24.writeCount (qwordAt C 10)) 0#64).At p) ⋆
           (Eq ((U24.writeOutput (qwordAt C 10) [a, b, c]).At (qwordAt C 11)) ⋆ R))
-        ra s t ∧ t.regs.rax.toBitVec = U24.writeStatus (qwordAt C 10)) :=
-  U24.writeU24_spec C a b c p ra R hC
+        ra s t ∧ t.regs.rax.toBitVec = U24.writeStatus (qwordAt C 10))
 
-example [WellFormedLayout Crc.program]
+def CrcContract (P : Program) : Prop :=
+  ∀ [WellFormedLayout P]
     (C B : List UInt8) (p : BitVec 64) (ra : Int64)
-    (R : Mem 64 → Prop) (hC : C.length = 256) (hB : B.length = (qwordAt C 11).toNat) :
-    (crcExe).ProcSpec ((crcExe).addrOf 0) ra
-      (fun s => SysV.Call 0 (Eq (C.At p) ⋆ (Eq (B.At (qwordAt C 10)) ⋆ R)) ra s ∧
+    (R : Mem 64 → Prop) (_hC : C.length = 256) (_hB : B.length = (qwordAt C 11).toNat),
+    (Kraken.Program.toExecutable P).ProcSpec ((Kraken.Program.toExecutable P).addrOf 0) ra
+      (fun s => SysV.Call 0 (Eq (C.At p) ⋆ (Eq (B.At (qwordAt C 10)) ⋆
+        (Eq (crcTableBytes.At ((Kraken.Program.toExecutable P).addrOf 91).toBitVec) ⋆ R))) ra s ∧
         s.regs.rdi.toBitVec = p)
       (fun s t => SysV.Ret 0
         (Eq ((writeResults C 0#64 ((maskedCrc32c B).zeroExtend 64) (qwordAt C 11)).At p) ⋆
-          (Eq (B.At (qwordAt C 10)) ⋆ R)) ra s t ∧ t.regs.rax = 0) :=
-  Crc.maskedCrc32c_spec C B p ra R hC hB
+          (Eq (B.At (qwordAt C 10)) ⋆
+        (Eq (crcTableBytes.At ((Kraken.Program.toExecutable P).addrOf 91).toBitVec) ⋆ R))) ra s t ∧ t.regs.rax = 0)
+
+structure CertifiedEntrypoint where
+  entry : Exports.Entry
+  contract : Program → Prop
+  checked : contract entry.2.2
+
+def certifiedEntrypoints : List CertifiedEntrypoint :=
+  [⟨("read-u24", U24.readSymbol, U24.readProgram), ReadContract, @U24.readU24_spec⟩,
+   ⟨("write-u24", U24.writeSymbol, U24.writeProgram), WriteContract, @U24.writeU24_spec⟩,
+   ⟨("masked-crc32c", Crc.symbol, Crc.program), CrcContract, @Crc.maskedCrc32c_spec⟩]
+
+-- Every emitted name/program has exactly the independently typed certificate above.
+example : Exports.entries = certifiedEntrypoints.map (·.entry) := rfl
+
+end SnappyAsm.Audit
+
+-- Apply each actual final theorem to a fully constructed call and concrete layout.
+-- These examples cover nonempty input, successful output, table and frame ownership.
+section
+open Concrete
+local notation "readExe" => Kraken.Program.toExecutable U24.readProgram
+local notation "writeExe" => Kraken.Program.toExecutable U24.writeProgram
+local notation "crcExe" => Kraken.Program.toExecutable Crc.program
+
+example : Eventually (step1 readExe)
+    (fun st => st.pc = 32768 ∧ st.data.regs.rax = 0)
+    ⟨state readContext u24Input [], (readExe).addrOf 0⟩ := by
+  refine eventually_weaken _ _ _ _ ?_ ((U24.readU24_spec readContext 1 2 3 16#64 32768
+    u24Frame (by decide)) _ ⟨read_call, state_argument _ _ _⟩)
+  rintro st ⟨pc, _, status⟩
+  exact ⟨pc, status⟩
+
+example : Eventually (step1 writeExe)
+    (fun st => st.pc = 32768 ∧ st.data.regs.rax.toBitVec = 0#64)
+    ⟨state writeContext u24Input [], (writeExe).addrOf 0⟩ := by
+  refine eventually_weaken _ _ _ _ ?_ ((U24.writeU24_spec writeContext 1 2 3 16#64 32768
+    u24Frame (by decide)) _ ⟨write_call, state_argument _ _ _⟩)
+  rintro st ⟨pc, _, status⟩
+  exact ⟨pc, status.trans (by decide)⟩
+
+example : Eventually (step1 crcExe)
+    (fun st => st.pc = 32768 ∧ st.data.regs.rax = 0)
+    ⟨state crcContext crcInput crcTableBytes, (crcExe).addrOf 0⟩ := by
+  refine eventually_weaken _ _ _ _ ?_ ((Crc.maskedCrc32c_spec crcContext crcInput 16#64 32768
+    (frame crcInput) (by decide) (by decide)) _ ⟨crc_call, state_argument _ _ _⟩)
+  rintro st ⟨pc, _, status⟩
+  exact ⟨pc, status⟩
 end
 
 open Lean in
