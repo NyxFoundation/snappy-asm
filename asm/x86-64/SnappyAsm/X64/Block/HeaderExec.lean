@@ -1,6 +1,8 @@
 import SnappyAsm.X64.Block.Header
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 
 section

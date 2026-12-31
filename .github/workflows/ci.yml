@@ -24,8 +24,8 @@ jobs:
         run: lake build
       - name: Check dependency and toolchain pins
         run: |
-          test "$(cat lean-toolchain)" = 'leanprover/lean4:v4.35.0'
-          test "$(git -C .lake/packages/Kraken rev-parse HEAD)" = '58b530af382b0739e72531ff0a153f284b792873'
+          test "$(cat lean-toolchain)" = 'leanprover/lean4:v4.37.0'
+          test "$(git -C .lake/packages/Kraken rev-parse HEAD)" = '0ed346cb96b11324208bfecc55392edd8e5a25c7'
           test -z "$(git -C .lake/packages/Kraken status --porcelain)"
       - name: Audit all Snappy declarations and audit negative controls
         run: |

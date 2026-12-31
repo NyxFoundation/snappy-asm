@@ -3,6 +3,8 @@ import SnappyAsm.X64.Frame.Shifts
 import SnappyAsm.Spec.CrcWords
 
 namespace SnappyAsm.X64.Frame.Crc
+
+open Kraken.X64
 open SnappyAsm.Spec
 
 /-- The paired lookup changes only these scratch registers and arithmetic flags. -/

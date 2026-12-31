@@ -6,6 +6,8 @@ public import SnappyAsm.Spec.CrcTable
 @[expose] public section
 namespace SnappyAsm.X64.Frame.Crc
 
+open Kraken.X64
+
 def symbol : String := "nyx_snappy_v1_masked_crc32c"
 def tableSymbol : String := "nyx_snappy_crc32c_table"
 abbrev ins32 (op : Operation .W32) : Directive := .instr (.regular .W64 .W32 op)

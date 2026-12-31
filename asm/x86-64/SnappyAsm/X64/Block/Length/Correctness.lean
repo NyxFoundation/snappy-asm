@@ -2,6 +2,8 @@ import SnappyAsm.X64.Block.Length.Body
 
 namespace SnappyAsm.X64.Block.Length
 
+open Kraken.X64
+
 open Kraken (WellFormedLayout)
 open Kraken.X64 Kraken.X64.Stack Kraken.X64.SysV
 open Std.ExtHashMap

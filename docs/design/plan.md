@@ -14,7 +14,7 @@ tags:
 
 Build standalone Snappy primitives, raw block decompression, framing, and
 eventually compression. Initial target: x86-64 Linux GNU, System V AMD64.
-Lean 4.35.0 and Kraken `58b530af382b0739e72531ff0a153f284b792873` are pinned.
+Lean 4.37.0 and Kraken `0ed346cb96b11324208bfecc55392edd8e5a25c7` are pinned.
 The only design reference is goldilocks-asm at
 `bc925c1a35a77a0c6babf1a7dde0df4e81d3f900`: write an executable specification,
 represent instructions as a Lean `Program`, prove total refinement in Kraken's

@@ -5,6 +5,8 @@ public import SnappyAsm.X64.Block.Length.Program
 @[expose] public section
 namespace SnappyAsm.X64.Block
 
+open Kraken.X64
+
 def symbol : String := "nyx_snappy_v1_decompress_block"
 def label (name : String) : String := ".Lsnappy_block_" ++ name
 abbrev mark (name : String) : Directive := .label (label name)

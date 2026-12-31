@@ -1,6 +1,8 @@
 import SnappyAsm.X64.Frame.Return
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Kraken.X64 Kraken.X64.Stack Kraken.X64.SysV
 open Std.ExtHashMap
 

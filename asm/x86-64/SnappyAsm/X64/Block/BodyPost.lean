@@ -3,6 +3,8 @@ import SnappyAsm.X64.Block.BodyEnd
 import SnappyAsm.Spec.Block.BodyBounds
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open SnappyAsm.Spec.Block
 

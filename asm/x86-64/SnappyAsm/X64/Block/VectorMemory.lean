@@ -1,6 +1,8 @@
 import SnappyAsm.X64.Block.MemorySteps
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 
 abbrev vectorLoad (a : Reg64) (d : Int64) : Directive :=
@@ -28,7 +30,7 @@ theorem load_vector_step {a : Reg64} {d : Int64} (start : Nat)
   change ((at_ a d).interp s.regs ((exe).addrOf i...(exe).addrOf (i + 1))).zeroExtend 64 = p +
     .ofNat 64 start at addr
   simp only [Directive.interp, Instr.interp, AvxOperation.interp,
-    AvxRegOrMem.interp, MachineData.setAvxLegacy, Effects.All]
+    AvxRegOrMem.interp, MachineData.setAvxLegacy, Kraken.Effects.All]
   change (MachineData.loadAvx s _ .W128 _).All _
   rw [addr]
   refine Effects.All_loadAvx (by simp)
@@ -51,7 +53,7 @@ theorem store_vector_step {a : Reg64} {d : Int64} (start : Nat) (bytes : List UI
   change ((at_ a d).interp s.regs ((exe).addrOf i...(exe).addrOf (i + 1))).zeroExtend 64 = p +
     .ofNat 64 start at addr
   simp only [Directive.interp, Instr.interp, AvxOperation.interp,
-    AvxRegOrMem.interp, MachineData.setAvxLegacy, Effects.All, value]
+    AvxRegOrMem.interp, MachineData.setAvxLegacy, Kraken.Effects.All, value]
   change (MachineData.storeAvx s _ (BitVec.ofInt 128 (Int.ofBytes bytes)) _).All _
   rw [addr]
   refine Effects.All_storeAvx (by simp)

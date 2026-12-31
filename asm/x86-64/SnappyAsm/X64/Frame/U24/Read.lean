@@ -6,6 +6,8 @@ import SnappyAsm.X64.Frame.Return
 open SnappyAsm.Spec
 
 namespace SnappyAsm.X64.Frame.U24
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open Kraken.X64 Kraken.X64.Stack Kraken.X64.SysV
 open Std.ExtHashMap

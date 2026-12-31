@@ -3,6 +3,8 @@ import SnappyAsm.Spec.Block.Length
 
 namespace SnappyAsm.X64.Block.Length
 
+open Kraken.X64
+
 theorem append_digit (value digit shift : Nat) (hv : value < 2 ^ shift) :
     BitVec.ofNat 64 value ||| (BitVec.ofNat 64 digit <<< shift) =
       BitVec.ofNat 64 (value + digit * 2 ^ shift) := by

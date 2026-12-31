@@ -2,7 +2,7 @@ module
 
 public import SnappyAsm.X64.Common.Program
 public import SnappyAsm.X64.Common.Machine.Qwords
-public import Kraken.X64.ProcSpec
+public import SnappyAsm.X64.Common.ProcSpec
 import SnappyAsm.X64.Common.Machine.StatusFlags
 import Kraken.X64.Sep
 
@@ -19,6 +19,8 @@ instruction executes. -/
 public section
 
 namespace SnappyAsm.X64
+
+open Kraken.X64
 
 open Kraken (WellFormedLayout Labels label?_eq_some_addrOf)
 open Std.ExtHashMap
@@ -58,7 +60,7 @@ theorem all_load {Q : MachineState → Prop} {addr : BitVec 64}
     (s.load addr .W64 ret).All Q := by
   subst ha
   rw [load_sep s _ .W64 ret _ _ (qword_sep j hm hj hl) (length_qword j hj),
-    Effects.All_require_read_access]
+    Kraken.Effects.All_require_read_access]
   exact h
 
 /-- The effects of a store at the quadword `j`. -/
@@ -71,7 +73,7 @@ theorem all_store {Q : MachineState → Prop} {addr : BitVec 64} {v : Width.W64.
     (s.store addr v ret).All Q := by
   subst ha
   rw [store_sep s _ .W64 v ret _ _ (qword_sep j hm hj hl) (length_qword j hj),
-    Effects.All_require_write_access]
+    Kraken.Effects.All_require_write_access]
   exact h _ (store_qword j v hm hj hl)
 
 /-- The effects of a comparison of the quadword `j` with `y`. -/
@@ -409,7 +411,7 @@ theorem jcc_step {cc : CondCode} {l : String} (k : Nat)
     Runs ⟨stateOf s g f m, (exe).addrOf i⟩ := by
   refine step_at hd ?_
   rw [← Labels.label!_of_label? (label?_eq_some_addrOf hk)] at h1
-  show Effects.All _ (if cc.interp f = true then _ else _)
+  show Kraken.Effects.All _ (if cc.interp f = true then _ else _)
   cases hc : cc.interp f with
   | true => exact h1 hc
   | false => exact h2 hc
@@ -456,10 +458,10 @@ theorem ret_step (hd : P[i]? = some (ins .ret)) {ra : Int64}
     (h : post ⟨stateOf s (g.set64 .rsp (g.get64 .rsp + 8#64)) f m, ra⟩) :
     Runs ⟨stateOf s g f m, (exe).addrOf i⟩ := by
   refine step_at hd ?_
-  show Effects.All _ (MachineData.load (stateOf s g f m) (g.get64 .rsp) .W64 fun v s =>
+  show Kraken.Effects.All _ (MachineData.load (stateOf s g f m) (g.get64 .rsp) .W64 fun v s =>
     .done ⟨{ s with regs := s.regs.set64 .rsp (s.regs.get64 .rsp + 8#64) }, Int64.ofBitVec v⟩)
   rw [load_sep (stateOf s g f m) _ .W64 _ _ _ hm (Int.toBytes_length _ _),
-    Effects.All_require_read_access]
+    Kraken.Effects.All_require_read_access]
   refine Eventually.done _ ?_
   have e : BitVec.ofInt 64 (Int.ofBytes (Int.toBytes 8 ra.toBitVec.toInt)) = ra.toBitVec :=
     BitVec.ofInt_ofBytes_toBytes 64 8 rfl _

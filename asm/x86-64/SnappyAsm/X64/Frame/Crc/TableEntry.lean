@@ -1,6 +1,8 @@
 import SnappyAsm.X64.Frame.Crc.Finish
 
 namespace SnappyAsm.X64.Frame.Crc
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open SnappyAsm.Spec
 

@@ -4,6 +4,8 @@ import SnappyAsm.X64.Block.Backref
 import SnappyAsm.Spec.Block.ValueBounds
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Std.ExtHashMap
 
 /-- State retained across each tag, including the end and output-base registers;

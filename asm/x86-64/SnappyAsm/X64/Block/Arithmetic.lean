@@ -2,6 +2,8 @@ import SnappyAsm.X64.Block.MemorySteps
 import SnappyAsm.X64.Frame.Shifts
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open SnappyAsm.Spec.Block
 set_option maxRecDepth 10000
 set_option maxHeartbeats 2000000
@@ -62,8 +64,7 @@ theorem shr2_step {a : Reg64}
   kstep 0
   tactic =>
   simp (config := { zetaDelta := true }) only
-  intro af of
-  simpa [Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
+  simpa [Kraken.Effects.All, stateOf, Reg64s.get64, Reg64s.set64, Reg64s.get, Reg.base, Reg.offset,
     BitVec.take, BitVec.drop] using next _
 
 end

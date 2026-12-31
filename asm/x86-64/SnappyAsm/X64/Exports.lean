@@ -7,6 +7,8 @@ public import SnappyAsm.X64.Block.Program
 
 @[expose] public section
 namespace SnappyAsm.X64.Exports
+
+open Kraken.X64
 open Frame
 
 abbrev Entry := String × String × Program

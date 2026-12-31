@@ -2,6 +2,8 @@ import SnappyAsm.X64.Block.BodyLoop
 import SnappyAsm.X64.Block.Model
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open SnappyAsm.Spec.Block
 open Std.ExtHashMap

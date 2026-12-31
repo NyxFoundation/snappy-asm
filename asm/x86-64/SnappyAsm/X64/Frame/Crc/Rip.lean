@@ -1,6 +1,8 @@
 import SnappyAsm.X64.Frame.Crc.NarrowSteps
 
 namespace SnappyAsm.X64.Frame.Crc
+
+open Kraken.X64
 open Kraken (WellFormedLayout Labels label! label?_eq_some_addrOf)
 
 theorem rip_address (next target : Int64) :

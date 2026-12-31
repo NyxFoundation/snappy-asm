@@ -1,6 +1,8 @@
 import SnappyAsm.X64.Frame.Crc.TableMemory
 
 namespace SnappyAsm.X64.Frame.Crc
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open SnappyAsm.Spec
 
@@ -31,7 +33,7 @@ theorem movzx32_step {a b : Reg64}
   refine step_at hd ?_
   dsimp [ins32, Directive.interp, Instr.interp, Operation.interp,
     RegOrMem.interp, Reg.interp, MachineData.set, MachineData.setReg, Reg64s.set,
-    r32, Effects.All, require_access]
+    r32, Kraken.Effects.All, Kraken.require_access]
   change Runs ⟨stateOf s (g.set64 a
     (((g.get (.low b .W8)).setWidth 32).setWidth 64)) f m,
       (exe).addrOf (i + 1)⟩
@@ -49,7 +51,7 @@ theorem xor_table_step {r indexReg : Reg64} {p : BitVec 64} {R : Mem 64 → Prop
       (exe).addrOf (i + 1)⟩) : Runs ⟨stateOf s g f m, (exe).addrOf i⟩ := by
   refine step_at hd ?_
   dsimp [ins32, Directive.interp, Instr.interp, Operation.interp,
-    Operand.interp, RegOrMem.interp, r32, Effects.All]
+    Operand.interp, RegOrMem.interp, r32, Kraken.Effects.All]
   refine all_table_load (s := stateOf s g f m) slice index hs hi hm (index4_eq _ _ _ _ ha) ?_
   intro af
   rw [← get_low32] at h

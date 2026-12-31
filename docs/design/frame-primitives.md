@@ -107,7 +107,7 @@ definitions, so cached witness proofs cannot hide vacuity. Other mutated
 modules compile successfully in isolated artifact overlays before the audit
 must reject them; the original cache is never overwritten.
 
-CI also runs Lean 4.35.0's `leanchecker` over every current `SnappyAsm` module,
+CI also runs Lean 4.37.0's `leanchecker` over every current `SnappyAsm` module,
 both executables and the complete audit (including its concrete applications).
 It replays exported and private declarations through the same Lean kernel;
 it is not an independent kernel implementation. Dependencies remain pinned

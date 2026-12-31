@@ -3,6 +3,8 @@ import SnappyAsm.X64.Frame.Crc.Rip
 import SnappyAsm.X64.Frame.Return
 
 namespace SnappyAsm.X64.Frame.Crc
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open SnappyAsm.Spec
 

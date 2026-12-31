@@ -2,6 +2,8 @@ import SnappyAsm.X64.Block.BodyState
 import SnappyAsm.Spec.Block.Expand
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 
 section

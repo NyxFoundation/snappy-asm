@@ -14,6 +14,8 @@ public section
 
 namespace SnappyAsm.X64
 
+open Kraken.X64
+
 /-- The zero flag after `cmp`: the difference is zero exactly when the two quadwords are equal. -/
 theorem sub_beq_zero (a b : BitVec 64) : (a - b == BitVec.zero 64) = decide (a = b) := by
   by_cases h : a = b

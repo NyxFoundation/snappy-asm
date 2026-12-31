@@ -1,6 +1,8 @@
 import SnappyAsm.X64.Frame.Crc.TableEntry
 
 namespace SnappyAsm.X64.Frame.Crc
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open Kraken.X64 Kraken.X64.Stack Kraken.X64.SysV
 open SnappyAsm.Spec Std.ExtHashMap

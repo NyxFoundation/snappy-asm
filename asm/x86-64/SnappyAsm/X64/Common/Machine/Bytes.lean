@@ -6,6 +6,8 @@ import Kraken.X64.Sep
 public section
 namespace SnappyAsm.X64
 
+open Kraken.X64
+
 open Kraken (WellFormedLayout)
 open Std.ExtHashMap
 
@@ -49,7 +51,7 @@ theorem all_load_byte {s : MachineData} {B : List UInt8} {p : BitVec 64}
     (s.load addr .W8 ret).All Q := by
   subst ha
   rw [load_sep s _ .W8 ret _ _ (byte_sep j hm hj hl) (by rfl),
-    Effects.All_require_read_access]
+    Kraken.Effects.All_require_read_access]
   exact h
 
 section

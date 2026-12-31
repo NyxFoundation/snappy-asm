@@ -1,6 +1,8 @@
 import SnappyAsm.X64.Block.RepeatSetup
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open Kraken (WellFormedLayout)
 open Std.ExtHashMap
 set_option maxRecDepth 10000

@@ -2,6 +2,8 @@ import SnappyAsm.X64.Block.Exits
 import SnappyAsm.Spec.Block.BodyBounds
 
 namespace SnappyAsm.X64.Block
+
+open Kraken.X64
 open SnappyAsm.Spec.Block
 
 /-- Public result bytes are derived directly from the executable raw-block specification. -/
