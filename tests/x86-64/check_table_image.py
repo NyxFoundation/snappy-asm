@@ -17,7 +17,13 @@ from crc_vectors import masked
 
 ROOT = Path(__file__).resolve().parents[2]
 EMIT = ROOT / ".lake/build/bin/emit"
-ASM = ROOT / "asm/x86-64/generated/masked-crc32c.s"
+ASM = ROOT / "asm/x86-64/generated"
+# The objects that carry a table, by their function.
+SOURCES = {
+    "nyx_snappy_v1_masked_crc32c": ASM / "masked-crc32c.s",
+    "nyx_snappy_v1_masked_crc32c_clmul": ASM / "masked-crc32c-clmul.s",
+    "nyx_snappy_v1_copy_crc32c_clmul": ASM / "copy-crc32c-clmul.s",
+}
 
 
 @dataclass(frozen=True)
@@ -54,6 +60,15 @@ class Elf:
         assert len(matches) == 1, (name, matches)
         return matches[0]
 
+    def after(self, name, function):
+        """The symbol `name` that starts where `function` ends; other objects have their own."""
+        end = self.symbol(function)
+        matches = [symbol for section in self.sections if section[1] == 2
+                   for key, symbol in self.symbols(section)
+                   if key == name and symbol.value == end.value + end.size]
+        assert len(matches) == 1, (name, function, matches)
+        return matches[0]
+
     def offset(self, symbol):
         section = self.sections[symbol.section]
         assert section[3] <= symbol.value and symbol.value + symbol.size <= section[3] + section[5]
@@ -81,8 +96,8 @@ class Elf:
                 assert symbols[info >> 32][1] not in (function, table), "runtime symbol relocation"
 
 
-def check_bytes(elf, name, expected):
-    table = elf.symbol(name)
+def check_bytes(elf, names, expected):
+    table = elf.after(names[1], names[0])
     assert table.size == len(expected) == 16384, "table size"
     offset = elf.offset(table)
     assert elf.data[offset:offset + table.size] == expected, "linked table differs from Lean"
@@ -91,8 +106,8 @@ def check_bytes(elf, name, expected):
 
 def check_image(path, names, expected):
     elf = Elf(path)
-    function, table_name = names
-    table = check_bytes(elf, table_name, expected)
+    function = names[0]
+    table = check_bytes(elf, names, expected)
     code = elf.symbol(function)
     assert code.value + code.size == table.value, "table does not follow the emitted Program"
     elf.readonly(table)
@@ -106,7 +121,7 @@ def check_image(path, names, expected):
     mutant = path.with_name(path.name + "-mutant")
     mutant.write_bytes(changed)
     try:
-        check_bytes(Elf(mutant), table_name, expected)
+        check_bytes(Elf(mutant), names, expected)
     except AssertionError as error:
         assert "differs from Lean" in str(error)
     else:
@@ -115,6 +130,7 @@ def check_image(path, names, expected):
 
 
 def shared_runtime(path, function, code, table, expected):
+    copied = ctypes.create_string_buffer(9)
     library = ctypes.CDLL(str(path))
     call = getattr(library, function)
     call.argtypes = [ctypes.POINTER(ctypes.c_uint64)]
@@ -123,7 +139,7 @@ def shared_runtime(path, function, code, table, expected):
     assert ctypes.string_at(address, 16384) == expected
     data = ctypes.create_string_buffer(b"123456789")
     context = (ctypes.c_uint64 * 32)()
-    context[10], context[11] = ctypes.addressof(data), 9
+    context[10], context[11], context[12] = ctypes.addressof(data), 9, ctypes.addressof(copied)
     assert call(context) == 0 and list(context)[10:13] == [0, masked(0xE3069283), 9]
     child = os.fork()
     if child == 0:
@@ -133,50 +149,62 @@ def shared_runtime(path, function, code, table, expected):
     assert os.WIFSIGNALED(status) and os.WTERMSIG(status) == signal.SIGSEGV
 
 
-def pie_source(names):
-    function, table = names
+def code_size(cc, function, directory):
+    """The table starts this many bytes after the function, in the object and in every link."""
+    obj = directory / f"{function}.o"
+    subprocess.run([cc, "-c", str(SOURCES[function]), "-o", str(obj)], check=True)
+    symbols = subprocess.check_output(["nm", "-S", str(obj)], text=True)
+    size, = re.findall(rf"^\w+ (\w+) T {function}$", symbols, re.M)
+    return int(size, 16)
+
+
+def pie_source(function, size):
     return f'''#include "nyx_snappy.h"
 #include <stdio.h>
-extern const unsigned char {table}[16384];
 int main(int argc, char **argv) {{
     (void)argv;
+    const unsigned char *table = (const unsigned char *)(uintptr_t){function} + {size};
+    static unsigned char copied[9];
     nyx_snappy_context context = {{0}};
     context.words[10] = (uintptr_t)"123456789";
     context.words[11] = 9;
+    context.words[12] = (uintptr_t)copied;
     if ({function}(&context) != 0 || context.words[11] != {masked(0xE3069283)}u) return 2;
-    if (argc > 1) ((volatile unsigned char *)(uintptr_t){table})[0] ^= 1;
-    return fwrite({table}, 1, 16384, stdout) == 16384 ? 0 : 3;
+    if (argc > 1) ((volatile unsigned char *)(uintptr_t)table)[0] ^= 1;
+    return fwrite(table, 1, 16384, stdout) == 16384 ? 0 : 3;
 }}
 '''
 
 
-def rust_source(names):
-    function, table = names
+def rust_source(function, size):
     return f'''use std::io::Write;
 unsafe extern "C" {{
     fn {function}(context: *mut u64) -> u64;
-    static {table}: [u8; 16384];
 }}
 fn main() {{
+    let table = unsafe {{ ({function} as *const () as *const u8).add({size}) }};
+    let mut copied = [0u8; 9];
     let mut context = [0u64; 32];
     context[10] = b"123456789".as_ptr() as u64;
     context[11] = 9;
+    context[12] = copied.as_mut_ptr() as u64;
     assert_eq!(unsafe {{ {function}(context.as_mut_ptr()) }}, 0);
     assert_eq!(context[11], {masked(0xE3069283)});
     if std::env::args().len() > 1 {{
-        unsafe {{ std::ptr::write_volatile(std::ptr::addr_of!({table}).cast_mut().cast::<u8>(), 1) }};
+        unsafe {{ std::ptr::write_volatile(table.cast_mut(), 1) }};
     }}
-    std::io::stdout().write_all(unsafe {{ &{table} }}).unwrap();
+    std::io::stdout().write_all(unsafe {{ std::slice::from_raw_parts(table, 16384) }}).unwrap();
 }}
 '''
 
 
-def check_rust(cc, directory, names, expected):
-    source, binary = directory / "image.rs", directory / f"{cc}-rust-pie"
-    source.write_text(rust_source(names))
-    obj, archive = directory / "crc.o", directory / "libnyx_snappy.a"
-    subprocess.run([cc, "-c", str(ASM), "-o", str(obj)], check=True)
-    subprocess.run(["ar", "crs", str(archive), str(obj)], check=True)
+def check_rust(cc, directory, names, expected, size):
+    function = names[0]
+    source, binary = directory / f"{function}.rs", directory / f"{cc}-{function}-rust-pie"
+    source.write_text(rust_source(function, size))
+    archive = directory / "libnyx_snappy.a"
+    archive.unlink(missing_ok=True)
+    subprocess.run(["ar", "crs", str(archive), str(directory / f"{function}.o")], check=True)
     subprocess.run(["rustc", "+1.97.1", "--edition=2021", "-O", "-C", "lto=fat",
                     "-C", "codegen-units=1", "-C", f"linker={cc}", "-L", f"native={directory}",
                     "-l", "static=nyx_snappy", str(source), "-o", str(binary)], check=True)
@@ -186,19 +214,23 @@ def check_rust(cc, directory, names, expected):
 
 
 def check_compiler(cc, directory, names, expected):
-    source = directory / "image.c"
-    source.write_text(pie_source(names))
+    function = names[0]
+    size = code_size(cc, function, directory)
+    source = directory / f"{function}.c"
+    source.write_text(pie_source(function, size))
+    # All three objects are linked, so that each has to find its own table.
+    assemblies = list(map(str, SOURCES.values()))
     common = [cc, "-O2", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "include")]
-    pie, shared = directory / f"{cc}-pie", directory / f"{cc}-shared.so"
-    subprocess.run([*common, "-fPIE", "-pie", str(source), str(ASM), "-o", str(pie)], check=True)
-    subprocess.run([*common, "-fPIC", "-shared", str(ASM), "-o", str(shared)], check=True)
+    pie, shared = directory / f"{cc}-{function}-pie", directory / f"{cc}-{function}-shared.so"
+    subprocess.run([*common, "-fPIE", "-pie", str(source), *assemblies, "-o", str(pie)], check=True)
+    subprocess.run([*common, "-fPIC", "-shared", *assemblies, "-o", str(shared)], check=True)
     check_image(pie, names, expected)
     assert subprocess.check_output([str(pie)]) == expected
     assert subprocess.run([str(pie), "write"], capture_output=True).returncode == -signal.SIGSEGV
     code, table = check_image(shared, names, expected)
-    shared_runtime(shared, names[0], code, table, expected)
-    check_rust(cc, directory, names, expected)
-    print(f"{cc}: C PIE/DSO and Rust static PIE (fat LTO), 16384 bytes, RIP, readonly, no image relocations, runtime and mutations pass")
+    shared_runtime(shared, function, code, table, expected)
+    check_rust(cc, directory, names, expected, size)
+    print(f"{cc}, {function}: C PIE/DSO and Rust static PIE (fat LTO), 16384 bytes, RIP, readonly, no image relocations, runtime and mutations pass")
 
 
 def main():
@@ -206,11 +238,13 @@ def main():
     parser.add_argument("--cc", choices=("gcc", "clang"), required=True)
     args = parser.parse_args()
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    names = subprocess.check_output([str(EMIT), "--crc-table-symbols"], text=True).splitlines()
-    assert len(names) == 2 and all(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name) for name in names)
+    table, *functions = subprocess.check_output([str(EMIT), "--crc-table-symbols"], text=True).splitlines()
+    assert functions == list(SOURCES), "a program with a table is not checked"
+    assert all(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name) for name in (table, *functions))
     expected = subprocess.check_output([str(EMIT), "--crc-table"])
     with tempfile.TemporaryDirectory(prefix="snappy-table-") as directory:
-        check_compiler(args.cc, Path(directory), names, expected)
+        for function in functions:
+            check_compiler(args.cc, Path(directory), (function, table), expected)
 
 
 if __name__ == "__main__":

@@ -102,3 +102,38 @@ fn should_reject_inconsistent_results_when_native_contract_is_violated() {
         io::ErrorKind::Other
     );
 }
+
+#[test]
+fn should_match_the_table_checksum_when_folding_and_copying() {
+    let Some(cpu) = Clmul::detect() else { return };
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    let data: Vec<u8> = (0..70_016)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state as u8
+        })
+        .collect();
+    for length in (0..600).chain([4095, 65_535, 65_536, 69_999]) {
+        let input = &data[length % 16..][..length];
+        let expected = masked_crc32c(input).unwrap();
+        assert_eq!(cpu.masked_crc32c(input).unwrap(), expected);
+        let mut output = Vec::with_capacity(length);
+        let (crc, written) = cpu
+            .copy_crc32c(input, &mut output.spare_capacity_mut()[..length])
+            .unwrap();
+        assert_eq!(crc, expected);
+        assert_eq!(written, input);
+    }
+}
+
+#[test]
+fn should_reject_a_copy_when_the_output_has_another_length() {
+    let Some(cpu) = Clmul::detect() else { return };
+    let mut output = [MaybeUninit::uninit(); 4];
+    for input in [&b"abc"[..], b"abcde"] {
+        let error = cpu.copy_crc32c(input, &mut output).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    }
+}

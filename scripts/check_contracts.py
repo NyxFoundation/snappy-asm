@@ -12,6 +12,8 @@ CONTRACTS = (
     ("Frame/U24/Read", "readU24_spec"),
     ("Frame/U24/Correctness", "writeU24_spec"),
     ("Frame/Crc/Correctness", "maskedCrc32c_spec"),
+    ("Frame/CrcFold/Correctness", "maskedCrc32c_spec"),
+    ("Frame/CrcFold/Correctness", "copyCrc32c_spec"),
     ("Block/Length/Correctness", "blockLength_spec"),
     ("Block/Correctness", "decompressBlock_spec"),
 )
@@ -48,7 +50,7 @@ def mutate_theorem(source, theorem, mutation):
     if mutation == "weakened":
         return source.replace(marker, marker + "(impossible : False) ", 1)
     start = source.index(marker)
-    # These public contracts are the last declarations in their modules.
+    # Only other public contracts follow these declarations in their modules.
     end = re.search(r"^end(?:\s|$)", source[start:], re.MULTILINE)
     assert end is not None, theorem
     prefix = source[:start]
@@ -78,7 +80,7 @@ def reject_mutant(root, audit, module, theorem, mutation, lean, environment):
             assert "mismatch" in output, output
         else:
             assert "Unknown" in output or "unknown" in output, output
-        print(f"Contract audit rejected {mutation} {theorem}")
+        print(f"Contract audit rejected {mutation} {module.parent.name}.{theorem}")
 
 
 def check_contracts():

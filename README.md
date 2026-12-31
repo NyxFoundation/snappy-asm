@@ -9,7 +9,10 @@ return proofs. CRC uses a proved 16 KiB slicing table. Block copies use bounded
 128-byte literal groups using baseline SSE2, scalar word tails, and proved
 overlapping-copy paths. The Rust crate adds bounded asynchronous frame reading,
 allocation and safe FFI. Compression remains outside this crate.
-See the [frame primitives contract](docs/design/frame-primitives.md) and
+Two further CRC entries use PCLMULQDQ, one of them while copying; Rust callers reach them
+through `Clmul::detect()`, which checks the CPU.
+See the [frame primitives contract](docs/design/frame-primitives.md), the
+[folding contract](docs/design/crc-folding.md) and the
 [raw-block contract](docs/design/block-decompression.md).
 
 The root Cargo package is `snappy-asm`. Consumers use a Cargo git dependency
@@ -79,7 +82,8 @@ Native checks require GCC, Clang, CMake, Git, Python 3.11+ and Rust/Cargo 1.97.1
 (for the Rust crate and independent `snap` test oracle). The Google reference build uses a
 fresh directory and downloads the pinned source commit. The release `.s` and
 C header need no Lean or Rust at integration time. CI repeats the build, audit, generation and native
-checks. CRC assembly is scalar and requires no SSE4.2 CRC extension. The block decoder
+checks. The table CRC is scalar and requires no extension; the two folding entries require
+PCLMULQDQ. The block decoder
 uses baseline SSE2 `movdqu` with caller-save XMM0; it needs neither AVX nor
 runtime CPU dispatch.
 

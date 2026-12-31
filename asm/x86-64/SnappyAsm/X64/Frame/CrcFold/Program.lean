@@ -111,7 +111,7 @@ def foldProgram (copy : Bool) : Program :=
   constants 0x3743f7bd00000000 0x3171d43000000000 ++ lanes joinLane 1 7 ++ reduceCode ++
   [.label ".Lsnappy_fold_done"] ++ if copy then copyTail else []
 
-def tablePart : Program := Crc.program.drop 4
+abbrev tablePart : Program := Crc.tableProgram
 
 def program (copy : Bool) : Program := foldProgram copy ++ tablePart
 

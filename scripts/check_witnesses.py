@@ -29,11 +29,12 @@ def reject_empty_call(lean, environment, temporary):
     result = run_lean(lean, environment, source, temporary / "src", library / module.with_suffix(".olean"))
     assert result.returncode == 0, result.stdout + result.stderr
     env = dict(environment, LEAN_PATH=str(library) + os.pathsep + environment["LEAN_PATH"])
-    witness = ROOT / "asm/x86-64/SnappyAsm/X64/Frame/Concrete.lean"
-    result = run_lean(lean, env, witness, ROOT / "asm/x86-64")
-    output = result.stdout + result.stderr
-    assert result.returncode != 0 and "False" in output, output
-    print("Concrete call audit rejected an empty SysV.Call definition")
+    for name in ("Frame/Concrete.lean", "Frame/CrcFold/Concrete.lean"):
+        witness = ROOT / "asm/x86-64/SnappyAsm/X64" / name
+        result = run_lean(lean, env, witness, ROOT / "asm/x86-64")
+        output = result.stdout + result.stderr
+        assert result.returncode != 0 and "False" in output, output
+        print(f"Concrete call audit rejected an empty SysV.Call definition in {name}")
 
 
 def reject_empty_frame(lean, environment, temporary):
@@ -49,12 +50,26 @@ def reject_empty_frame(lean, environment, temporary):
     print("Concrete call audit rejected an empty caller-frame definition")
 
 
+def reject_empty_copy_frame(lean, environment, temporary):
+    """The copying call must leave a satisfiable frame."""
+    original = (ROOT / "asm/x86-64/SnappyAsm/X64/Frame/CrcFold/Concrete.lean").read_text()
+    marker = "def copyFrame : Mem 64 → Prop := Eq (guard.At 17056#64)"
+    assert original.count(marker) == 1
+    source = temporary / "CopyWitness.lean"
+    source.write_text(original.replace(marker, "def copyFrame : Mem 64 → Prop := fun _ => False"))
+    result = run_lean(lean, environment, source, temporary)
+    output = result.stdout + result.stderr
+    assert result.returncode != 0 and "copyFrame" in output, output
+    print("Concrete call audit rejected an empty frame of the copying call")
+
+
 def check_witnesses():
     lean, environment = lean_environment(ROOT)
     with tempfile.TemporaryDirectory(prefix="snappy-witness-") as directory:
         temporary = Path(directory)
         reject_empty_call(lean, environment, temporary)
         reject_empty_frame(lean, environment, temporary)
+        reject_empty_copy_frame(lean, environment, temporary)
 
 
 if __name__ == "__main__":

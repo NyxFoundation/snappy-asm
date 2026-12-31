@@ -4,7 +4,7 @@
 //! owns allocation, asynchronous I/O, frame accounting and result validation.
 //! Errors never expose partially decoded output. Compression is not provided.
 
-use std::io;
+use std::{io, mem::MaybeUninit};
 
 #[allow(unsafe_code)]
 mod ffi;
@@ -43,6 +43,50 @@ pub fn read_u24_le(bytes: &[u8; 3]) -> io::Result<usize> {
 /// Computes Snappy's masked CRC-32C, including for empty input.
 pub fn masked_crc32c(bytes: &[u8]) -> io::Result<u32> {
     validate::scalar(ffi::crc(bytes), bytes.len(), u32::MAX.into()).map(|value| value as u32)
+}
+
+/// Proof that this CPU has PCLMULQDQ, which the folding checksums need.
+///
+/// Get it once and keep it: it is `Copy`, and no other value lets them be called. Without
+/// it use [`masked_crc32c`], or another implementation.
+#[derive(Clone, Copy, Debug)]
+pub struct Clmul(());
+
+impl Clmul {
+    /// Checks the CPU. The standard library reads CPUID once and remembers the answer.
+    #[must_use]
+    pub fn detect() -> Option<Self> {
+        std::is_x86_feature_detected!("pclmulqdq").then_some(Self(()))
+    }
+
+    /// Computes the same checksum as [`masked_crc32c`] by carry-less multiplication.
+    pub fn masked_crc32c(self, bytes: &[u8]) -> io::Result<u32> {
+        validate::scalar(ffi::crc_clmul(self, bytes), bytes.len(), u32::MAX.into())
+            .map(|value| value as u32)
+    }
+
+    /// Copies `bytes` to `output` and returns their checksum with the written output.
+    ///
+    /// The output may be uninitialized. Rejects an output of another length.
+    #[allow(unsafe_code)]
+    pub fn copy_crc32c<'a>(
+        self,
+        bytes: &[u8],
+        output: &'a mut [MaybeUninit<u8>],
+    ) -> io::Result<(u32, &'a mut [u8])> {
+        if bytes.len() != output.len() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Snappy copy needs an output as long as its input",
+            ));
+        }
+        let result = ffi::copy_crc_clmul(self, bytes, output);
+        let crc = validate::scalar(result, bytes.len(), u32::MAX.into())? as u32;
+        // SAFETY: `validate::scalar` accepted a zero status, for which the proved
+        // contract says that every output byte has been written.
+        let written = unsafe { &mut *(std::ptr::from_mut(output) as *mut [u8]) };
+        Ok((crc, written))
+    }
 }
 
 /// Queries the raw u32 decoded length before allocating; rejects empty input.
