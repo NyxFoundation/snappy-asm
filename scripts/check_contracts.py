@@ -12,6 +12,8 @@ CONTRACTS = (
     ("Frame/U24/Read", "readU24_spec"),
     ("Frame/U24/Correctness", "writeU24_spec"),
     ("Frame/Crc/Correctness", "maskedCrc32c_spec"),
+    ("Block/Length/Correctness", "blockLength_spec"),
+    ("Block/Correctness", "decompressBlock_spec"),
 )
 
 

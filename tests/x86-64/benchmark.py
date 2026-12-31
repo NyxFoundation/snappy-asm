@@ -28,9 +28,10 @@ def reference_sources():
     archive = directory.parents[2] / "cache" / directory.parent.name / "snap-1.1.2.crate"
     assert hashlib.sha256(archive.read_bytes()).hexdigest() == checksum
     with tarfile.open(archive) as crate:
-        for name in ("bytes.rs", "crc32_table.rs", "crc32.rs"):
-            original = crate.extractfile(f"snap-1.1.2/src/{name}").read()
-            assert (directory / "src" / name).read_bytes() == original
+        for member in crate.getmembers():
+            relative = Path(member.name).relative_to("snap-1.1.2")
+            if member.isfile() and relative.suffix == ".rs":
+                assert (directory / relative).read_bytes() == crate.extractfile(member).read()
     return directory / "src"
 
 

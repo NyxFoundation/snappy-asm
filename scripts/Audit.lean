@@ -49,6 +49,29 @@ def CrcContract (P : Program) : Prop :=
           (Eq (B.At (qwordAt C 10)) ⋆
         (Eq (crcTableBytes.At ((Kraken.Program.toExecutable P).addrOf 91).toBitVec) ⋆ R))) ra s t ∧ t.regs.rax = 0)
 
+def BlockLengthContract (P : Program) : Prop :=
+  ∀ [WellFormedLayout P]
+    (C B : List UInt8) (p : BitVec 64) (ra : Int64) (R : Mem 64 → Prop)
+    (_hC : C.length = 256) (_hB : B.length = (qwordAt C 11).toNat),
+    (Kraken.Program.toExecutable P).ProcSpec ((Kraken.Program.toExecutable P).addrOf 0) ra
+      (fun s => SysV.Call 0 (Eq (C.At p) ⋆ (Eq (B.At (qwordAt C 10)) ⋆ R)) ra s ∧
+        s.regs.rdi.toBitVec = p)
+      (fun s t => SysV.Ret 0
+        (Eq ((Block.Length.resultContext C B).At p) ⋆ (Eq (B.At (qwordAt C 10)) ⋆ R)) ra s t ∧
+        t.regs.rax.toBitVec = .ofNat 64 (Block.Length.result B).1)
+
+def BlockContract (P : Program) : Prop :=
+  ∀ [WellFormedLayout P]
+    (C B output : List UInt8) (p : BitVec 64) (ra : Int64) (R : Mem 64 → Prop)
+    (_hC : C.length = 256) (_hB : B.length = (qwordAt C 11).toNat)
+    (_hO : output.length = (qwordAt C 13).toNat),
+    (Kraken.Program.toExecutable P).ProcSpec ((Kraken.Program.toExecutable P).addrOf 0) ra
+      (fun s => SysV.Call 0 (Eq (C.At p) ⋆ (Eq (B.At (qwordAt C 10)) ⋆
+        (Eq (output.At (qwordAt C 12)) ⋆ R))) ra s ∧ s.regs.rdi.toBitVec = p)
+      (fun s t => SysV.Ret 0 (Eq ((Block.resultContext C B).At p) ⋆
+        (Eq (B.At (qwordAt C 10)) ⋆ (Eq ((Block.resultOutput C B output).At (qwordAt C 12)) ⋆ R))) ra s t ∧
+        t.regs.rax.toBitVec = .ofNat 64 (SnappyAsm.Spec.Block.decode B (qwordAt C 13).toNat).status.code)
+
 structure CertifiedEntrypoint where
   entry : Exports.Entry
   contract : Program → Prop
@@ -57,7 +80,10 @@ structure CertifiedEntrypoint where
 def certifiedEntrypoints : List CertifiedEntrypoint :=
   [⟨("read-u24", U24.readSymbol, U24.readProgram), ReadContract, @U24.readU24_spec⟩,
    ⟨("write-u24", U24.writeSymbol, U24.writeProgram), WriteContract, @U24.writeU24_spec⟩,
-   ⟨("masked-crc32c", Crc.symbol, Crc.program), CrcContract, @Crc.maskedCrc32c_spec⟩]
+   ⟨("masked-crc32c", Crc.symbol, Crc.program), CrcContract, @Crc.maskedCrc32c_spec⟩,
+   ⟨("block-length", Block.Length.symbol, Block.Length.program), BlockLengthContract,
+     @Block.Length.blockLength_spec⟩,
+   ⟨("decompress-block", Block.symbol, Block.program), BlockContract, @Block.decompressBlock_spec⟩]
 
 -- Every emitted name/program has exactly the independently typed certificate above.
 example : Exports.entries = certifiedEntrypoints.map (·.entry) := rfl
@@ -95,6 +121,29 @@ example : Eventually (step1 crcExe)
     (frame crcInput) (by decide) (by decide)) _ ⟨crc_call, state_argument _ _ _⟩)
   rintro st ⟨pc, _, status⟩
   exact ⟨pc, status⟩
+end
+
+section
+open Block.Concrete
+local notation "lengthExe" => Kraken.Program.toExecutable Block.Length.program
+local notation "blockExe" => Kraken.Program.toExecutable Block.program
+
+example : Eventually (step1 lengthExe)
+    (fun st => st.pc = 32768 ∧ st.data.regs.rax.toBitVec = 0#64)
+    ⟨Concrete.state context input output, (lengthExe).addrOf 0⟩ := by
+  refine eventually_weaken _ _ _ _ ?_ ((Block.Length.blockLength_spec context input 16#64 32768
+    lengthFrame (by decide) (by decide)) _ ⟨length_call, Concrete.state_argument _ _ _⟩)
+  rintro st ⟨pc, _, status⟩
+  exact ⟨pc, status.trans (by decide)⟩
+
+example : Eventually (step1 blockExe)
+    (fun st => st.pc = 32768 ∧ st.data.regs.rax.toBitVec = 0#64)
+    ⟨Concrete.state context input output, (blockExe).addrOf 0⟩ := by
+  refine eventually_weaken _ _ _ _ ?_ ((Block.decompressBlock_spec context input output 16#64 32768
+    (Concrete.frame input) (by decide) (by decide) (by decide)) _
+      ⟨block_call, Concrete.state_argument _ _ _⟩)
+  rintro st ⟨pc, _, status⟩
+  exact ⟨pc, status.trans (by decide)⟩
 end
 
 open Lean in
