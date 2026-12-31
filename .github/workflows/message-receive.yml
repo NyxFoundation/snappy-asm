@@ -23,7 +23,7 @@ jobs:
   measure:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 110
     strategy:
       fail-fast: false
       matrix:
@@ -34,7 +34,7 @@ jobs:
         with:
           toolchain: 1.97.1
       - name: Measure generated data from aggregate statistics only
-        run: python3 experiments/message-receive/run.py "$RUNNER_TEMP/message-receive"
+        run: python3 experiments/message-receive/run.py "$RUNNER_TEMP/message-receive" --each
       - name: Preserve measurements without any wire payload
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
