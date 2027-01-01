@@ -93,7 +93,8 @@ proves `pclmulqdq` and the vector moves used here against Intel's specification.
 ## Speed
 
 `python3 tests/x86-64/benchmark.py --folding` times the emitted code beside `snap` 1.1.2,
-which uses the SSE4.2 CRC instruction. It prints this table and has no pass mark. The
+which uses the SSE4.2 CRC instruction. It prints this table, and CI requires
+both entries to beat the table entry: 1.1 times at 127 bytes and twice at 64 KiB. The
 ratios are `snap`'s time divided by the time of the entry, so below 1 the entry is slower.
 The copying entry is compared with a `memcpy` followed by `snap`'s checksum. Best of 200
 rounds on a Ryzen 9 PRO 8945HS, GCC 16.2.0, Rust 1.97.1:
@@ -118,6 +119,10 @@ rounds on a Ryzen 9 PRO 8945HS, GCC 16.2.0, Rust 1.97.1:
 | 16,384 | 1,197 | 1.48 | 0.33 | 1,300 | 1.60 |
 | 65,536 | 4,809 | 1.49 | 0.34 | 5,550 | 1.72 |
 | 2,097,152 | 153,846 | 1.50 | 0.34 | 185,986 | 1.81 |
+
+Inputs with one to a few bytes after the last whole lane, such as 1, 9, 17, 33, 129 or 257 bytes, take
+up to 7 ns longer than with a table that is in the cache (1.2 to 1.7 times for the checksum alone).
+Longer remainders are faster, and so is every length when the table is not cached.
 
 What is left after the rounds of 128 bytes takes at most about 25 ns: up to seven lanes one after the
 other and three reductions.

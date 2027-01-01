@@ -59,13 +59,35 @@ def compile_benchmark(cc, directory, source, program="benchmark.rs", entries=("m
     return binary
 
 
+def fold_gate(rows):
+    """Each folding entry must beat the table entry, by a lot on long inputs. The table is cached
+    here, which favors it."""
+    for length, least in {127: 1.1, 65536: 2.0}.items():
+        snap, fold, table, copy_snap, copy = rows[length]
+        table_ns = snap / table
+        assert table_ns / (snap / fold) >= least, f"folding speed gate at {length} bytes"
+        assert table_ns / (copy_snap / copy) >= least, f"copying speed gate at {length} bytes"
+
+
 def folding(cc, source):
     entries = ("masked-crc32c", "masked-crc32c-clmul", "copy-crc32c-clmul")
     with tempfile.TemporaryDirectory(prefix="snappy-fold-bench-") as directory:
         binary = compile_benchmark(cc, Path(directory), source, "fold_benchmark.rs", entries)
         print("| Bytes | snap ns | Folding | Table | memcpy + snap ns | Copying |")
         print("| ---: | ---: | ---: | ---: | ---: | ---: |", flush=True)
-        subprocess.run([str(binary)], check=True)
+        result = subprocess.check_output([str(binary)], text=True)
+    print(result, end="")
+    rows = {int(row[0]): row[1:] for row in
+            ([float(cell) for cell in line.strip("|").split("|")] for line in result.splitlines())}
+    fold_gate(rows)
+    # As slow as the table entry, the folding entries would not pass.
+    slow = {length: [snap, table, table, copy_snap, copy_snap * table / snap]
+            for length, (snap, _, table, copy_snap, _) in rows.items()}
+    try:
+        fold_gate(slow)
+    except AssertionError:
+        return
+    raise AssertionError("the folding speed gate accepted the speed of the table entry")
 
 
 def main():
@@ -73,7 +95,7 @@ def main():
     parser.add_argument("--cc", choices=("gcc", "clang"), default="gcc")
     parser.add_argument("--require-ratio", type=float, default=0.5)
     parser.add_argument("--folding", action="store_true",
-                        help="print the folding entries beside snap with SSE4.2, length by length; no gate")
+                        help="print the folding entries beside snap with SSE4.2, and require that they beat the table")
     args = parser.parse_args()
     source = reference_sources()
     if args.folding:
