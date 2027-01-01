@@ -131,13 +131,19 @@ Before the proof, the assembly was measured inside the whole receive path, on 1,
 1,003 captured messages, one at a time, against Verity's Rust receiver with `snap`. Lowest 95% bound
 of the ratio over all messages; above 1 the new receiver is faster:
 
-| CPU | Input not cached | Input cached | Stream waits after every 4 KiB |
+| CPU | Input not cached | Input cached | Stream waits |
 | --- | ---: | ---: | ---: |
 | EPYC 9V45 | 1.358 | 1.391 | 1.217 |
 | EPYC 9V74 | 1.437 | 1.703 | 1.285 |
 | EPYC 7763 | 1.758 | 1.857 | 1.289 |
 | Xeon 6973P-C, 6975P-C, 8573C | 1.802 | 1.911 | 1.738 |
-| Ryzen 9 PRO 8945HS, captured | 1.437 | 1.580 | 1.175 |
+| Ryzen 9 PRO 8945HS, captured | 1.437 | 1.580 | 1.362 |
+
+"Waits" is the lower of two streams, both not cached: one waits once at the start (1.443 on the Ryzen),
+the other after every 4 KiB (1.362). The Ryzen is a shared host. These two are from a run in which
+never more than half of its CPU time was used. In runs with all of it used for a time the lowest
+bound fell to 1.18, for the C version of the checksum just as for this one, and it rose above 1.40
+again in the next round.
 
 Runs: [not cached](https://github.com/NyxFoundation/snappy-asm/actions/runs/53069275621),
 [cached](https://github.com/NyxFoundation/snappy-asm/actions/runs/53069278383),
