@@ -346,21 +346,27 @@ Runs: [cold](https://github.com/NyxFoundation/snappy-asm/actions/runs/5307049835
 
 ### Measured through the crate
 
-`Clmul::receive_message`, otherwise as above:
+`Clmul::receive_message`, otherwise as above. Each entry is the lowest of two sets of runs, the later
+one with the crate as it is; between them it got two stores and one comparison more for each step.
 
 | CPU, messages | Cold | Warm | Waits |
 | --- | ---: | ---: | ---: |
 | EPYC 9V45, 1,992 generated | 1.312 | 1.440 | 1.181 |
-| EPYC 9V74, generated | 1.427 | 1.725 | 1.271 |
-| EPYC 7763, generated | 1.734 | 1.803 | 1.274 |
-| Xeon 6973P-C, 6975P-C, 8573C, generated | 1.810 | 1.903 | 1.699 |
-| Ryzen 9 PRO 8945HS, 1,003 captured | XC | XW | XP |
+| EPYC 9V74, generated | 1.367 | 1.706 | 1.271 |
+| EPYC 7763, generated | 1.714 | 1.803 | 1.274 |
+| Xeon 6973P-C, 6975P-C, 8370C, 8573C, generated | 1.794 | 1.854 | 1.699 |
+| Ryzen 9 PRO 8945HS, 1,003 captured | 1.418 | 1.532 | 1.277 |
 
-Runs: [cold](https://github.com/NyxFoundation/snappy-asm/actions/runs/53097152165),
-[warm](https://github.com/NyxFoundation/snappy-asm/actions/runs/53097154930),
-[waits](https://github.com/NyxFoundation/snappy-asm/actions/runs/53097157672). They were made before the
-crate marked a finished state and compared the limit of the caller, which are two stores and one
-comparison more for each step. The program is the same.
+The later set reached no EPYC 9V45 for cold input; warm and with waits it gave 1.485 and 1.194 there. On
+the 8945HS only runs of the crate as it is count, two of each kind, in which no more than half of the
+host's CPU time was taken at any moment.
+
+Runs: cold [earlier](https://github.com/NyxFoundation/snappy-asm/actions/runs/53097152165) and
+[later](https://github.com/NyxFoundation/snappy-asm/actions/runs/53105582013),
+warm [earlier](https://github.com/NyxFoundation/snappy-asm/actions/runs/53097154930) and
+[later](https://github.com/NyxFoundation/snappy-asm/actions/runs/53105907290),
+waits [earlier](https://github.com/NyxFoundation/snappy-asm/actions/runs/53097157672) and
+[later](https://github.com/NyxFoundation/snappy-asm/actions/runs/53105903982).
 
 ## What the theorem assumes, and who provides it
 
