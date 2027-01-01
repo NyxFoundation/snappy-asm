@@ -3,6 +3,7 @@ import SnappyAsm.X64
 import SnappyAsm.X64.Frame.Concrete
 import SnappyAsm.X64.Frame.CrcFold.Concrete
 import SnappyAsm.Spec.Receive.Example
+import SnappyAsm.X64.Receive.Concrete
 import Lean.Util.CollectAxioms
 
 open Kraken (WellFormedLayout)
@@ -121,6 +122,48 @@ theorem block_checked : BlockContract Block.program := by
   exact ⟨pc, ⟨final, ⟨decoded.size, decoded.produced, decoded.beyond, decoded.exact⟩, returned⟩,
     status⟩
 
+/-- The context has the state in words 0-7, and the input, its size, the output and its capacity in
+words 8-11. What the call answers is `Receive.step` on that state, that input and that capacity. -/
+def ReceiveStepContract (P : Program) : Prop :=
+  ∀ [WellFormedLayout P]
+    (C B output : List UInt8) (s : Receive.State) (p : BitVec 64) (ra : Int64) (R : Mem 64 → Prop)
+    (_hC : C.length = 352)
+    (_state : qwordAt C 0 = (match s.phase with | .length => 0#64 | .header => 1#64 | .body => 2#64) ∧
+      qwordAt C 1 = .ofNat 64 s.cap ∧ qwordAt C 2 = .ofNat 64 s.declared ∧
+      qwordAt C 3 = .ofNat 64 s.index ∧ qwordAt C 4 = .ofNat 64 s.produced ∧
+      qwordAt C 5 = .ofNat 64 s.total ∧ qwordAt C 6 = .ofNat 64 s.kind)
+    (_valid : Receive.Valid s B.length) (_hB : B.length = (qwordAt C 9).toNat)
+    (_hO : output.length = (qwordAt C 11).toNat) (_verified : s.produced ≤ output.length),
+    (Kraken.Program.toExecutable P).ProcSpec ((Kraken.Program.toExecutable P).addrOf 0) ra
+      (fun t => SysV.Call 16 (Eq (C.At p) ⋆ (Eq (B.At (qwordAt C 8)) ⋆ (Eq (output.At (qwordAt C 10)) ⋆
+        (Eq (tagTableBytes.At ((Kraken.Program.toExecutable P).addrOf 1366).toBitVec) ⋆ R)))) ra t ∧
+        t.regs.rdi.toBitVec = p)
+      (fun t u => ∃ C' final : List UInt8, C'.length = 352 ∧
+        (final.length = output.length ∧ final.take s.produced = output.take s.produced ∧
+          final.drop s.declared = output.drop s.declared) ∧
+        (match Receive.step s B output.length with
+          | .input next need bytes => u.regs.rax.toBitVec = 1#64 ∧ Receive.Encodes C' next ∧
+              qwordAt C' 7 = .ofNat 64 need ∧ (final.drop s.produced).take bytes.length = bytes
+          | .room need => u.regs.rax.toBitVec = 2#64 ∧ Receive.Encodes C' s ∧
+              qwordAt C' 7 = .ofNat 64 need ∧ final = output
+          | .done next bytes => u.regs.rax.toBitVec = 0#64 ∧ qwordAt C' 4 = .ofNat 64 next.produced ∧
+              (final.drop s.produced).take bytes.length = bytes
+          | .rejected => u.regs.rax.toBitVec = 3#64) ∧
+        SysV.Ret 16 (Eq (C'.At p) ⋆ (Eq (B.At (qwordAt C 8)) ⋆ (Eq (final.At (qwordAt C 10)) ⋆
+          (Eq (tagTableBytes.At ((Kraken.Program.toExecutable P).addrOf 1366).toBitVec) ⋆ R)))) ra t u)
+
+theorem receive_checked : ReceiveStepContract Receive.program := by
+  intro layout C B output s p ra R hC state valid hB hO verified t call
+  obtain ⟨phase, cap, declared, index, produced, total, kind⟩ := state
+  have encodes : Receive.Encodes C s :=
+    ⟨phase.trans (by cases s.phase <;> rfl), ⟨cap, declared, index, produced, total, kind⟩⟩
+  refine eventually_weaken _ _ _ _ ?_
+    (Receive.receiveStep_spec C B output s p ra R hC encodes valid hB hO verified t call)
+  rintro st ⟨pc, C', final, size, untouched, answers, returned⟩
+  refine ⟨pc, C', final, size, ⟨untouched.size, untouched.verified, untouched.beyond⟩, ?_, returned⟩
+  unfold Receive.Answers at answers
+  cases h : Receive.step s B output.length <;> rw [h] at answers <;> exact answers
+
 structure CertifiedEntrypoint where
   entry : Exports.Entry
   contract : Program → Prop
@@ -136,7 +179,8 @@ def certifiedEntrypoints : List CertifiedEntrypoint :=
      @CrcFold.copyCrc32c_spec⟩,
    ⟨("block-length", Block.Length.symbol, Block.Length.program), BlockLengthContract,
      @Block.Length.blockLength_spec⟩,
-   ⟨("decompress-block", Block.symbol, Block.program), BlockContract, @block_checked⟩]
+   ⟨("decompress-block", Block.symbol, Block.program), BlockContract, @block_checked⟩,
+   ⟨("receive-step", Receive.symbol, Receive.program), ReceiveStepContract, @receive_checked⟩]
 
 -- Every emitted name/program has exactly the independently typed certificate above.
 example : Exports.entries = certifiedEntrypoints.map (·.entry) := rfl
@@ -145,7 +189,8 @@ example : Exports.entries = certifiedEntrypoints.map (·.entry) := rfl
 are roots of the inventory below. -/
 def finalTheorems : List Lean.Name :=
   [``U24.readU24_spec, ``U24.writeU24_spec, ``Crc.maskedCrc32c_spec, ``CrcFold.maskedCrc32c_spec,
-   ``CrcFold.copyCrc32c_spec, ``Block.Length.blockLength_spec, ``Block.decompressBlock_spec]
+   ``CrcFold.copyCrc32c_spec, ``Block.Length.blockLength_spec, ``Block.decompressBlock_spec,
+   ``SnappyAsm.X64.Receive.receiveStep_spec]
 
 example : finalTheorems.length = certifiedEntrypoints.length := rfl
 
@@ -188,15 +233,25 @@ def CallsContract (receive : Receiver) : Prop :=
   ∀ cap, cap < 2 ^ 63 → ∀ (stream : List UInt8) (outcome : Receive.Outcome),
     Receive.Calls (Receive.start cap) 1 [] stream outcome ↔ receive cap stream = outcome
 
-/-- What one call of the step says and keeps, from a valid state and its unit of input. -/
+/-- After the bytes of a length, and before any frame, the state says how long the message is. -/
+def LengthContract (receive : Receiver) : Prop :=
+  ∀ cap, cap < 2 ^ 64 → ∀ (size : List UInt8) (n : Nat), Receive.Length size n → n ≤ cap →
+    ∀ more : List UInt8, ∃ s : Receive.State, s.phase = .header ∧ s.declared = n ∧ s.produced = 0 ∧
+      s.total = 0 ∧ receive cap (size ++ more) = Receive.run s 4 [] more
+
+/-- What one call of the step says and keeps, from a valid state, its unit of input and an output
+with room for the verified bytes. -/
 def StepContract (step : Receive.State → List UInt8 → Nat → Receive.Reply) : Prop :=
   ∀ (s : Receive.State) (input : List UInt8) (capacity : Nat), Receive.Valid s input.length →
+    s.produced ≤ capacity →
     match step s input capacity with
     | .input s' need bytes =>
-      Receive.Valid s' need ∧ s'.cap = s.cap ∧ s'.produced = s.produced + bytes.length
-    | .room need => capacity < need ∧ s.produced < need ∧ need ≤ s.declared ∧
+      Receive.Valid s' need ∧ s'.cap = s.cap ∧ s'.produced = s.produced + bytes.length ∧
+        s.produced + bytes.length ≤ capacity ∧ (s.phase ≠ .length → s'.declared = s.declared)
+    | .room need => capacity < need ∧ s.produced < need ∧ need ≤ s.declared ∧ need ≤ s.produced + 65536 ∧
         ∀ more, need ≤ more → ∀ n, step s input more ≠ .room n
-    | .done _ bytes => s.produced + bytes.length = s.declared ∧ s.declared ≤ s.cap
+    | .done s' bytes => s.produced + bytes.length = s.declared ∧ s.declared ≤ s.cap ∧
+        s.declared ≤ capacity ∧ s'.produced = s.declared
     | .rejected => True
 
 structure CertifiedReceiver where
@@ -207,14 +262,17 @@ structure CertifiedReceiver where
   limits : LimitsContract receive
   calls : CallsContract receive
   step : StepContract Receive.step
+  length : LengthContract receive
 
 def certifiedReceiver : CertifiedReceiver :=
   ⟨Receive.receive, Receive.receive_done, Receive.receive_waiting, Receive.receive_rejected,
-    Receive.receive_limits, Receive.receive_calls, Receive.receive_step⟩
+    Receive.receive_limits, Receive.receive_calls, Receive.receive_step,
+    Receive.receive_length⟩
 
 def receiveTheorems : List Lean.Name :=
   [``Receive.receive_done, ``Receive.receive_waiting, ``Receive.receive_rejected,
-   ``Receive.receive_limits, ``Receive.receive_calls, ``Receive.receive_step]
+   ``Receive.receive_limits, ``Receive.receive_calls, ``Receive.receive_step,
+   ``Receive.receive_length]
 
 end SnappyAsm.Audit
 
@@ -296,6 +354,29 @@ example : Eventually (step1 blockExe)
   refine ⟨pc, status.trans ?_⟩
   rw [show (qwordAt blockContext 13).toNat = 208 by decide, block_result.1]
   rfl
+end
+
+section
+open Receive.Concrete
+local notation "stepExe" => Kraken.Program.toExecutable Receive.program
+
+-- The body of a compressed frame: twelve bytes of output, and the next header is wanted.
+example : Eventually (step1 stepExe)
+    (fun st => st.pc = 32768 ∧ st.data.regs.rax.toBitVec = 1#64 ∧ ∃ (final : List UInt8)
+      (R : Mem 64 → Prop), final.length = 15 ∧
+      final.take 12 = Receive.Example.text.take 12 ∧ (st.data.dmem =⋆ Eq (final.At 4476#64) ⋆ R))
+    ⟨Receive.Concrete.state, (stepExe).addrOf 0⟩ := by
+  refine eventually_weaken _ _ _ _ ?_ ((Receive.receiveStep_spec Receive.Concrete.context
+    Receive.Concrete.input Receive.Concrete.output before 4112#64 32768 Receive.Concrete.frame
+    context_length context_holds before_valid (by decide +kernel) (by decide +kernel) (by decide)) _
+    ⟨receive_call, argument⟩)
+  rintro st ⟨pc, C', final, -, untouched, answers, -, -, -, memory⟩
+  rw [reply] at answers
+  obtain ⟨one, -, -, written⟩ := answers
+  rw [show qwordAt Receive.Concrete.context 10 = 4476#64 by decide +kernel,
+    sep_comm_l (Eq (Receive.Concrete.input.At _)), sep_comm_l (Eq (C'.At _)), sep_comm_l (Reserve _ _),
+    sep_comm_l (Owned _ _)] at memory
+  exact ⟨pc, one, final, _, untouched.size, written, memory⟩
 end
 
 -- A message in a compressed and an uncompressed frame is received through the theorem, with the

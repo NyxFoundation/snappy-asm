@@ -11,9 +11,10 @@ tags:
 
 One req/resp message, a `u64` length and the Snappy frames that carry that many bytes, received by
 one proved step that can stop and go on. Response codes, fork digests, SSZ and libp2p stay outside.
-What the step does is specified and proved as a function ([below](#the-step-as-a-function)). The
-program and its entry are not proved yet; the design and the measurements here come from a prototype
-on the branch `measure/proved-receive`.
+What the step does is specified and proved as a function ([below](#the-step-as-a-function)), and a
+program does it ([below](#the-program)). The Rust interface is not there yet. Measurements in
+[Results](#results) come from a prototype in C on the branch `measure/proved-receive`, those of the
+program from `measure/receive-crc-tail`.
 
 ## What changes from the measured prototype
 
@@ -213,11 +214,12 @@ dependency but `futures`. Compression, gossip and Waggle are not touched.
 | `receive_rejected` | What is refused neither starts a message nor has one at its start |
 | `receive_limits` | While a run waits, its unit is incomplete and at most 76,490 bytes long, and the output is no longer than declared. A unit is never empty, so every step makes progress |
 | `receive_calls` | Whatever room the caller gives each step, and however often it repeats one for want of room, the outcome is that of `receive` |
-| `receive_step` | One call from a valid state: it stays valid, the output grows by exactly the new bytes, a message ends complete, and the room asked for is more than was given, no more than the message, and enough |
+| `receive_length` | Once the length is read, and before any frame, the state holds the length of the message |
+| `receive_step` | One call from a valid state: it stays valid, and the output grows by exactly the new bytes, which fit the room that was given. The declared length stays. A message ends complete. The room asked for is more than was given, no more than the message, at most 65,536 bytes more than is verified, and enough |
 
 `receive` runs the step with room for the whole message. The caller does not: it makes room as frames
-arrive. `receive_calls` says that this makes no difference, and `receive_step` is what the program
-will have to refine.
+arrive. `receive_calls` says that this makes no difference, and `receive_step` says what each call may
+be relied on for.
 
 ### Differences from other rules
 
@@ -230,12 +232,12 @@ will have to refine.
 | Bytes after a request | Left in the stream | consensus-specs calls such a request invalid. That is for the caller to check |
 
 The rule for length 0 stays as it is, so that adopting this reader changes nothing in Verity. The crate
-will read the length first and let the caller look at it before the frames, so the rule can change
-there without a new proof.
+will read the length first and let the caller look at it before the frames (`receive_length`), so the
+rule can change there without a new proof.
 
 ### What checks it
 
-The audit states the six contracts again in its own words, applies them to a constructed message
+The audit states the seven contracts again in its own words, applies them to a constructed message
 in a compressed and an uncompressed frame, and rejects them when they are deleted or weakened. The
 constructed message fails to be one when the grammar is made empty. The contract lock covers the grammar:
 a message that may go on after it is complete, a checksum that says nothing, a caller that never has
@@ -246,18 +248,66 @@ The limits are the same constants in the grammar and in the step, so no proof no
 framing rules on 4,728 short streams (whole, cut, changed, followed by another message, over the cap)
 and on 39 at the limits: frames of 65,535 to 65,537 bytes, bodies of 76,489 to 76,491, all frames
 together one below, at and one above their limit, and messages of several full frames. Each limit
-moved by one, up or down, fails the comparison. 74 more streams come from `snap`'s frame writer, with
-the answers of Verity's reader.
+moved by one, up or down, fails the comparison. 84 more streams come from `snap`'s frame writer, with
+the answers of Verity's reader, among them messages of two and three frames.
+
+## The program
+
+`nyx_snappy_v1_receive_step` (`asm/x86-64/SnappyAsm/X64/Receive`) is 206 directives for the step
+itself, followed by the two checksum programs and the decoder, which it calls. Their theorems are
+about them alone; Kraken's `Eventually.append_left` and `append_right` carry them into the longer
+program, and `call_exec` makes a call with its return one rule.
+
+The context has 44 words:
+
+| Words | Content |
+| --- | --- |
+| 0-7 | The state: phase, cap, declared length, index of the length byte, verified output, frame bytes so far, kind of the frame, bytes needed next |
+| 8-11 | For this call: input, its size, output, its capacity |
+| 12-43 | Scratch space, the context of the programs it calls |
+
+`receiveStep_spec` holds for every valid state, every unit of the size the state asks for, and every
+output that has room for the verified bytes, whatever it contains behind them:
+
+- It ends and returns as System V wants, with 0 to 3 for done, more input, more room and refused.
+- The reply is the one of `Spec.Receive.step` for that state, that input and that capacity. For more
+  input the context holds the next state and its need, and the new bytes follow the verified ones.
+  When room is missing, state and output are as before.
+- The input, the verified output and the output from the end of the message on are unchanged, and so
+  is all other memory but the context and 16 bytes of stack below the return address.
+
+The reply does not depend on what the output holds behind the verified bytes, so that may be
+uninitialized memory.
+
+The audit states this contract again in its own words, and applies it to the compressed frame of the
+constructed message. `receive_check.py --cc` runs the released assembly on all the streams above. The
+input is read-only next to an inaccessible page, the output ends at one, its room changes at random
+and is sometimes still too small, and saved registers, stack and flags are checked at every call. 16
+mutations of the assembly are noticed.
+
+### Measured before the proof
+
+The program inside the whole receive path, one message at a time, against Verity's Rust receiver.
+Lowest 95% bound over all messages:
+
+| CPU, messages | Cold | Warm | Waits |
+| --- | ---: | ---: | ---: |
+| EPYC 9V45, 1,992 generated | 1.292 | 1.404 | 1.157 |
+| EPYC 9V74, generated | 1.405 | 1.717 | 1.296 |
+| EPYC 7763, generated | 1.711 | 1.825 | 1.286 |
+| Xeon 6973P-C, 6975P-C, 8370C, 8573C, generated | 1.823 | 1.908 | 1.724 |
+| Ryzen 9 PRO 8945HS, 1,003 captured | 1.443 | 1.547 | 1.390 |
+
+On EPYC 9V45 a second machine gave 1.185 with waits, beside 1.186 for the C prototype in the same run.
+
+Runs: [cold](https://github.com/NyxFoundation/snappy-asm/actions/runs/53070498350),
+[warm](https://github.com/NyxFoundation/snappy-asm/actions/runs/53070501158),
+[waits](https://github.com/NyxFoundation/snappy-asm/actions/runs/53070503808),
+[waits on EPYC 9V45](https://github.com/NyxFoundation/snappy-asm/actions/runs/53081042489).
 
 ## What is left
 
-| Part | Content |
-| --- | --- |
-| The program | The step in assembly, followed by the decoder and the two checksum programs, which it calls. Kraken's `Eventually.append_left` and `append_right` lift their existing theorems into the longer program |
-| The entry and the crate | Contract, constructed call, lock, mutations, native and Miri tests, `receive_message` |
-
-The stack is used for the first time: the step pushes one register and calls. The contract says how
-many bytes it needs, and the rest of the stack is unchanged.
+The crate: `receive_message` with the adapter above, its tests, and Miri on a model of the step.
 
 The adapter's loop stays Rust. The theorems cover every step and their composition, and assume that
 the adapter passes exactly the bytes it was asked for. Kani covers the size of each read, tests and

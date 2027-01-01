@@ -59,6 +59,9 @@ WEAKER = [
         exact (body_ok_length _ _ _ _ ok).symm
 """, """    simp only [writable, ok, ↓reduceIte]
 """)]),
+    # Data whose checksum is not looked at.
+    ("receive-step", SPEC + "Receive/Step.lean", "SnappyAsm.Spec.Receive.dataStep",
+     [("if (maskedCrc32c bytes).toNat = crc then", "if (maskedCrc32c bytes).toNat = (maskedCrc32c bytes).toNat then")]),
 ]
 # The same for the contracts about the receive step as a function.
 WEAKER_SPEC = [
