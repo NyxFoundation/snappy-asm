@@ -27,6 +27,9 @@ structure Kept (t s : MachineData) : Prop where
 theorem Kept.trans {u t s : MachineData} (h : Kept u t) (g : Kept t s) : Kept u s :=
   ⟨h.regs.trans g.regs, h.df.trans g.df⟩
 
+theorem Kept.field {t s : MachineData} (h : Kept t s) {α : Type} (f : Reg64s → α) :
+    f (scratch t.regs) = f (scratch s.regs) := congrArg f h.regs
+
 theorem SameScalars.kept {t s : MachineData} (h : SameScalars t s) : Kept t s :=
   ⟨congrArg scratch h.regs, h.df⟩
 

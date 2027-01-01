@@ -9,7 +9,7 @@ return proofs. CRC uses a proved 16 KiB slicing table. Block copies use bounded
 128-byte literal groups using baseline SSE2, scalar word tails, and proved
 overlapping-copy paths. The Rust crate adds bounded asynchronous frame reading,
 allocation and safe FFI. Compression remains outside this crate.
-Two further CRC entries use PCLMULQDQ, one of them while copying; Rust callers reach them
+Two further CRC entries use PCLMULQDQ and no table, one of them while copying; Rust callers reach them
 through `Clmul::detect()`, which checks the CPU.
 See the [frame primitives contract](docs/design/frame-primitives.md), the
 [folding contract](docs/design/crc-folding.md) and the

@@ -30,11 +30,9 @@ class Entry:
     result: tuple
 
 
-CRC = ("%r8", DIGITS, (0, masked(0xE3069283), 9))
 SOURCES = {
-    "nyx_snappy_v1_masked_crc32c": Entry(ASM / "masked-crc32c.s", *CRC),
-    "nyx_snappy_v1_masked_crc32c_clmul": Entry(ASM / "masked-crc32c-clmul.s", *CRC),
-    "nyx_snappy_v1_copy_crc32c_clmul": Entry(ASM / "copy-crc32c-clmul.s", *CRC),
+    "nyx_snappy_v1_masked_crc32c": Entry(
+        ASM / "masked-crc32c.s", "%r8", DIGITS, (0, masked(0xE3069283), 9)),
     # The declared length, a literal tag and its nine bytes.
     "nyx_snappy_v1_decompress_block": Entry(
         ASM / "decompress-block.s", "%r15", bytes([9, 8 << 2]) + DIGITS, (0, 9, 11)),

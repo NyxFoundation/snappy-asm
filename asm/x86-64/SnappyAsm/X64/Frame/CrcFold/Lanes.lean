@@ -1,40 +1,16 @@
 import SnappyAsm.X64.Frame.CrcFold.VectorSteps
+import SnappyAsm.X64.Frame.Here
 
 /-! # One lane at a time
 
-The rules here are about a piece of code at any place of any program (`Here`), so that the same
-rule serves every lane and both programs. -/
+The rules are about a piece of code at any place of any program, so that the same rule serves every
+lane and both programs. -/
 
 namespace SnappyAsm.X64.Frame.CrcFold
 
 open Kraken.X64
 open Kraken (WellFormedLayout)
 open SnappyAsm.Spec Std.ExtHashMap
-
-/-- The piece `code` starts at index `i` of `P`. -/
-def Here (P : Program) (i : Nat) (code : Program) : Prop :=
-  ∀ j, j < code.length → P[i + j]? = code[j]?
-
-theorem Here.left {P : Program} {i : Nat} {a b : Program} (h : Here P i (a ++ b)) : Here P i a := by
-  intro j hj
-  rw [h j (by simp; omega), List.getElem?_append_left hj]
-
-theorem Here.right {P : Program} {i : Nat} {a b : Program} (h : Here P i (a ++ b)) :
-    Here P (i + a.length) b := by
-  intro j hj
-  rw [Nat.add_assoc, h (a.length + j) (by simp; omega), List.getElem?_append_right (by omega)]
-  congr 1
-  omega
-
-theorem Here.head {P : Program} {i : Nat} {d : Directive} {code : Program}
-    (h : Here P i (d :: code)) : P[i]? = some d := h 0 (by simp)
-
-theorem Here.tail {P : Program} {i : Nat} {d : Directive} {code : Program}
-    (h : Here P i (d :: code)) : Here P (i + 1) code := by
-  intro j hj
-  have := h (j + 1) (by simp; omega)
-  rw [show i + 1 + j = i + (j + 1) by omega, this]
-  rfl
 
 /-- Everything but the vector registers, the flags and the memory is the same. -/
 structure SameScalars (t s : MachineData) : Prop where
@@ -47,6 +23,12 @@ theorem SameScalars.trans {u t s : MachineData} (h : SameScalars u t) (g : SameS
 /-- When copying, the output bytes `O` at `q`, and otherwise nothing, next to `R`. -/
 def Output (copy : Bool) (O : List UInt8) (q : BitVec 64) (R : Mem 64 → Prop) : Mem 64 → Prop :=
   if copy then Eq (O.At q) ⋆ R else R
+
+theorem output_frame (copy : Bool) (O : List UInt8) (q : BitVec 64) (X R : Mem 64 → Prop) :
+    Output copy O q (X ⋆ R) = X ⋆ Output copy O q R := by
+  cases copy
+  · rfl
+  · exact sep_comm_l _ _ _
 
 /-- The output after `n` bytes of `B` have been copied over it. -/
 def copied (B O : List UInt8) (n : Nat) : List UInt8 := B.take n ++ O.drop n

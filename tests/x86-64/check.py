@@ -96,19 +96,29 @@ def mutations(cc, original, temporary):
         ("masked-crc32c", "$2726488792", "$2726488793", "mask"),
         ("masked-crc32c", ".Lsnappy_crc_finish:\n", ".Lsnappy_crc_finish:\nmovzbq (%rsi), %rax\n", "crc-overrun"),
         ("masked-crc32c-clmul", "$7311508529481777152", "$7311508533776744448", "fold-constant"),
-        ("masked-crc32c-clmul", "$4394350321", "$4394350323", "barrett-constant"),
-        ("masked-crc32c-clmul", "pclmulqdq $16", "pclmulqdq $0", "barrett-quadword"),
-        ("masked-crc32c-clmul", "jb .Lsnappy_fold_done", "nop", "fold-overrun"),
-        ("copy-crc32c-clmul", "movb %al, (%rdx)", "movb %al, 1(%rdx)", "copy-overrun"),
-        ("copy-crc32c-clmul", "cmpq $16, %rcx", "cmpq $15, %rcx", "copy-vector-overrun"),
-        ("copy-crc32c-clmul", ".Lsnappy_copy_done:\n", ".Lsnappy_copy_done:\nmovq $0, %rbx\n", "copy-callee-clobber"),
+        ("masked-crc32c-clmul", "$4394350321", "$4394350323", "barrett-constant", 3),
+        ("masked-crc32c-clmul", "pclmulqdq $16", "pclmulqdq $0", "barrett-quadword", 3),
+        ("masked-crc32c-clmul", "jb .Lsnappy_fold_short", "nop", "fold-overrun"),
+        ("masked-crc32c-clmul", "cmpq $16, %r11\njb .Lsnappy_fold_reduce",
+         "cmpq $15, %r11\njb .Lsnappy_fold_reduce", "single-overrun"),
+        ("masked-crc32c-clmul", "jmp .Lsnappy_fold_single\n.Lsnappy_fold_short", ".Lsnappy_fold_short", "lanes-lost"),
+        ("masked-crc32c-clmul", "cmpq $8, %r11", "cmpq $7, %r11", "word-overrun"),
+        ("masked-crc32c-clmul", "cmpq $8, 88(%rdi)", "cmpq $7, 88(%rdi)", "part-before-input"),
+        ("masked-crc32c-clmul", "shlq $8, %r9", "shlq $7, %r9", "part-byte"),
+        ("masked-crc32c-clmul", "negq %rcx", "nop", "part-shift"),
+        ("masked-crc32c-clmul", "xorq %r8, %r10", "nop", "part-register"),
+        ("copy-crc32c-clmul", "movq %rax, (%rdx)", "movq %rax, 1(%rdx)", "copy-word"),
+        ("copy-crc32c-clmul", "movq %r9, -8(%rdx)", "movq %r9, -7(%rdx)", "copy-overrun"),
+        ("copy-crc32c-clmul", "movq %r9, -8(%rdx)", "nop", "copy-end-lost"),
+        ("copy-crc32c-clmul", "movb %al, (%rdx)", "movb %al, 1(%rdx)", "copy-byte-overrun"),
+        ("copy-crc32c-clmul", ".Lsnappy_copy_finish:\n", ".Lsnappy_copy_finish:\nmovq $0, %rbx\n", "copy-callee-clobber"),
         ("read-u24", "ret", "movq $0, 8(%rdi)\nret", "context-clobber"),
         ("read-u24", "ret", "movq $0, %rbx\nret", "callee-clobber"),
     ]
-    for name, old, new, label in changes:
+    for name, old, new, label, *count in changes:
         source = ASM / f"{name}.s"
         text = source.read_text()
-        assert text.count(old) == 1, (label, old)
+        assert text.count(old) == (count or [1])[0], (label, old)
         changed = temporary / f"{label}.s"
         changed.write_text(text.replace(old, new))
         assembly = [changed if path == source else path for path in original]

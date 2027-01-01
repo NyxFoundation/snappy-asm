@@ -50,8 +50,8 @@ def reject_empty_frame(lean, environment, temporary):
     print("Concrete call audit rejected an empty caller-frame definition")
 
 
-def reject_empty_table_frame(lean, environment, temporary, module, name, address):
-    """A call with an output and a table must leave a satisfiable frame."""
+def reject_empty_output_frame(lean, environment, temporary, module, name, address):
+    """A call with an output must leave a satisfiable frame."""
     original = (ROOT / "asm/x86-64/SnappyAsm/X64" / module).read_text()
     marker = f"def {name} : Mem 64 → Prop := Eq (guard.At {address}#64)"
     assert original.count(marker) == 1
@@ -69,9 +69,9 @@ def check_witnesses():
         temporary = Path(directory)
         reject_empty_call(lean, environment, temporary)
         reject_empty_frame(lean, environment, temporary)
-        reject_empty_table_frame(lean, environment, temporary,
-                                 "Frame/CrcFold/Concrete.lean", "copyFrame", 17056)
-        reject_empty_table_frame(lean, environment, temporary,
+        reject_empty_output_frame(lean, environment, temporary,
+                                 "Frame/CrcFold/Concrete.lean", "copyFrame", 682)
+        reject_empty_output_frame(lean, environment, temporary,
                                  "Block/Concrete.lean", "blockFrame", 2734)
 
 

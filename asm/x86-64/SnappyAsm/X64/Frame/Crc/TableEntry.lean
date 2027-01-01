@@ -36,17 +36,7 @@ theorem select_exec (s : MachineData) :
     change ¬ s.regs.r11.toNat < 16 at hge
     exact Eventually.done _ ⟨f, rfl, by simp only [loopStart, hge, ↓reduceIte]⟩
 
-theorem reload_exec (s : MachineData) (C : List UInt8) (p : BitVec 64)
-    (R : Mem 64 → Prop) (hC : C.length = 256) (hdi : s.regs.rdi.toBitVec = p)
-    (hm : s.dmem =⋆ Eq (C.At p) ⋆ R) :
-    Eventually (step1 exe)
-      (fun st => saved st.data = saved s ∧ st.data.dmem = s.dmem ∧ st.pc = (exe).addrOf 73 ∧
-        st.data.regs.r10 = s.regs.r10 ∧ st.data.regs.r11.toBitVec = qwordAt C 11)
-      ⟨s, (exe).addrOf 71⟩ := by
-  refine label_step rfl ?_
-  refine load_step 11 rfl hm (by omega) (by omega)
-    (by change s.regs.rdi.toBitVec + 88#64 = p + 88#64; rw [hdi]) ?_
-  exact Eventually.done _ ⟨rfl, rfl, rfl, rfl, rfl⟩
+theorem publish_here : Here tableProgram 72 publishCode := Here.of_eq (by rfl)
 
 end
 end SnappyAsm.X64.Frame.Crc

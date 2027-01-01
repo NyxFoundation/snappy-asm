@@ -50,19 +50,17 @@ def CrcContract (P : Program) : Prop :=
           (Eq (B.At (qwordAt C 10)) ⋆
         (Eq (crcTableBytes.At ((Kraken.Program.toExecutable P).addrOf 91).toBitVec) ⋆ R))) ra s t ∧ t.regs.rax = 0)
 
-/-- The same promise as `CrcContract`; only the table is elsewhere. -/
+/-- The same promise as `CrcContract`, without a table: the caller owns its own regions only. -/
 def FoldContract (P : Program) : Prop :=
   ∀ [WellFormedLayout P]
     (C B : List UInt8) (p : BitVec 64) (ra : Int64)
     (R : Mem 64 → Prop) (_hC : C.length = 256) (_hB : B.length = (qwordAt C 11).toNat),
     (Kraken.Program.toExecutable P).ProcSpec ((Kraken.Program.toExecutable P).addrOf 0) ra
-      (fun s => SysV.Call 0 (Eq (C.At p) ⋆ (Eq (B.At (qwordAt C 10)) ⋆
-        (Eq (crcTableBytes.At ((Kraken.Program.toExecutable P).addrOf 244).toBitVec) ⋆ R))) ra s ∧
+      (fun s => SysV.Call 0 (Eq (C.At p) ⋆ (Eq (B.At (qwordAt C 10)) ⋆ R)) ra s ∧
         s.regs.rdi.toBitVec = p)
       (fun s t => SysV.Ret 0
         (Eq ((writeResults C 0#64 ((maskedCrc32c B).zeroExtend 64) (qwordAt C 11)).At p) ⋆
-          (Eq (B.At (qwordAt C 10)) ⋆
-        (Eq (crcTableBytes.At ((Kraken.Program.toExecutable P).addrOf 244).toBitVec) ⋆ R))) ra s t ∧ t.regs.rax = 0)
+          (Eq (B.At (qwordAt C 10)) ⋆ R)) ra s t ∧ t.regs.rax = 0)
 
 /-- As above, and the output, whatever it held, ends up as the input. -/
 def FoldCopyContract (P : Program) : Prop :=
@@ -72,14 +70,10 @@ def FoldCopyContract (P : Program) : Prop :=
     (_hO : output.length = (qwordAt C 11).toNat),
     (Kraken.Program.toExecutable P).ProcSpec ((Kraken.Program.toExecutable P).addrOf 0) ra
       (fun s => SysV.Call 0 (Eq (C.At p) ⋆ (Eq (B.At (qwordAt C 10)) ⋆
-        (Eq (output.At (qwordAt C 12)) ⋆
-          (Eq (crcTableBytes.At ((Kraken.Program.toExecutable P).addrOf 284).toBitVec) ⋆ R)))) ra s ∧
-        s.regs.rdi.toBitVec = p)
+        (Eq (output.At (qwordAt C 12)) ⋆ R))) ra s ∧ s.regs.rdi.toBitVec = p)
       (fun s t => SysV.Ret 0
         (Eq ((writeResults C 0#64 ((maskedCrc32c B).zeroExtend 64) (qwordAt C 11)).At p) ⋆
-          (Eq (B.At (qwordAt C 10)) ⋆ (Eq (B.At (qwordAt C 12)) ⋆
-            (Eq (crcTableBytes.At ((Kraken.Program.toExecutable P).addrOf 284).toBitVec) ⋆ R)))) ra s t ∧
-        t.regs.rax = 0)
+          (Eq (B.At (qwordAt C 10)) ⋆ (Eq (B.At (qwordAt C 12)) ⋆ R))) ra s t ∧ t.regs.rax = 0)
 
 def BlockLengthContract (P : Program) : Prop :=
   ∀ [WellFormedLayout P]
@@ -196,17 +190,17 @@ local notation "copyExe" => Kraken.Program.toExecutable (CrcFold.program true)
 
 example : Eventually (step1 foldExe)
     (fun st => st.pc = 32768 ∧ st.data.regs.rax = 0)
-    ⟨state (context 200 0) input [] crcTableBytes, (foldExe).addrOf 0⟩ := by
-  refine eventually_weaken _ _ _ _ ?_ ((CrcFold.maskedCrc32c_spec (context 200 0) input 16#64 32768
-    checksumFrame (by decide) (by decide)) _ ⟨checksum_call, state_argument _ _ _ _⟩)
+    ⟨state (context 205 0) input [], (foldExe).addrOf 0⟩ := by
+  refine eventually_weaken _ _ _ _ ?_ ((CrcFold.maskedCrc32c_spec (context 205 0) input 16#64 32768
+    checksumFrame (by decide) (by decide)) _ ⟨checksum_call, state_argument _ _ _⟩)
   rintro st ⟨pc, _, status⟩
   exact ⟨pc, status⟩
 
 example : Eventually (step1 copyExe)
     (fun st => st.pc = 32768 ∧ st.data.regs.rax = 0)
-    ⟨state (context 200 472) input output crcTableBytes, (copyExe).addrOf 0⟩ := by
-  refine eventually_weaken _ _ _ _ ?_ ((CrcFold.copyCrc32c_spec (context 200 472) input output 16#64
-    32768 copyFrame (by decide) (by decide) (by decide)) _ ⟨copy_call, state_argument _ _ _ _⟩)
+    ⟨state (context 205 477) input output, (copyExe).addrOf 0⟩ := by
+  refine eventually_weaken _ _ _ _ ?_ ((CrcFold.copyCrc32c_spec (context 205 477) input output 16#64
+    32768 copyFrame (by decide) (by decide) (by decide)) _ ⟨copy_call, state_argument _ _ _⟩)
   rintro st ⟨pc, _, status⟩
   exact ⟨pc, status⟩
 end

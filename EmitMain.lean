@@ -13,7 +13,7 @@ def emitFunction (name : String) (program : Kraken.X64.Program) : String :=
      ".section .note.GNU-stack,\"\",@progbits"] ++ "\n"
 
 /-- A table at the end of a released program: its symbol, its bytes, and whether other objects see
-it. Each object has its own table. -/
+it. -/
 structure Table where
   symbol : String
   bytes : List UInt8
@@ -22,8 +22,6 @@ structure Table where
 /-- The programs that end in a table, by their symbols. -/
 def tables : List (String × Table) :=
   [(Crc.symbol, ⟨Crc.tableSymbol, SnappyAsm.Spec.crcTableBytes, true⟩),
-   (CrcFold.symbol false, ⟨Crc.tableSymbol, SnappyAsm.Spec.crcTableBytes, false⟩),
-   (CrcFold.symbol true, ⟨Crc.tableSymbol, SnappyAsm.Spec.crcTableBytes, false⟩),
    (SnappyAsm.X64.Block.symbol,
      ⟨SnappyAsm.X64.Block.tagSymbol, SnappyAsm.Spec.Block.tagTableBytes, false⟩)]
 

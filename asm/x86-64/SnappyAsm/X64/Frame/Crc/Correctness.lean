@@ -13,24 +13,6 @@ section
 variable [WellFormedLayout tableProgram]
 local notation "exe" => Kraken.Program.toExecutable tableProgram
 
-theorem publish_exec (initial s : MachineData) (C : List UInt8) (v : BitVec 32) (p : BitVec 64)
-    (ra : Int64) (R : Mem 64 → Prop) (hC : C.length = 256)
-    (hdi : s.regs.rdi.toBitVec = p) (hc : SysV.Call 0 (Eq (C.At p) ⋆ R) ra s)
-    (hk : saved s = saved initial) (ha : s.regs.rax = 0)
-    (hv : s.regs.r10.toBitVec = (maskCrc v).zeroExtend 64)
-    (hn : s.regs.r11.toBitVec = qwordAt C 11) :
-    Eventually (step1 exe)
-      (fun st => st.pc = ra ∧ SysV.Ret 0
-        (Eq ((writeResults C 0#64 ((maskCrc v).zeroExtend 64) (qwordAt C 11)).At p) ⋆ R)
-        ra initial st.data ∧ st.data.regs.rax = 0) ⟨s, (exe).addrOf 83⟩ := by
-  refine eventually_weaken _ _ _ _ ?_ (return_exec 83 (by
-    intro j hj
-    have : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 := by omega
-    rcases this with rfl | rfl | rfl | rfl <;> rfl) s C p ra R hC hdi hc)
-  rintro st ⟨hpc, hr, hax⟩
-  refine ⟨hpc, ?_, hax.trans ha⟩
-  simpa only [ha, hv, hn, show (0 : UInt64).toBitVec = 0#64 from rfl] using ret_saved hk hr
-
 /-- From any register value the table program finishes the checksum over the bytes it is given,
 publishes it with the length word of the context, and returns. -/
 theorem table_exec (s : MachineData) (C B : List UInt8) (p q : BitVec 64) (c : BitVec 32)
@@ -71,14 +53,11 @@ theorem table_exec (s : MachineData) (C B : List UInt8) (p q : BitVec 64) (c : B
   have hmu : u.dmem = s.dmem := (congrArg MachineData.dmem hu).trans htm
   have hdu : u.regs.rdi.toBitVec = p :=
     (congrArg (fun x => x.regs.rdi.toBitVec) hku).trans hdi
-  refine eventually_trans _ _ _ _ (reload_exec u C p _ hC hdu (swap (hmu ▸ hm))) ?_
-  rintro ⟨v, pc⟩ ⟨hv, hvm, rfl, hvc, hvn⟩
-  refine eventually_trans _ _ _ _ (mask_exec v _ ((congrArg UInt64.toBitVec hvc).trans hvalue)) ?_
-  rintro ⟨z, pc⟩ ⟨hz, hzm, rfl, ha, hmasked, hnfinal⟩
-  have hk := hz.trans (hv.trans hku)
-  have hmem : z.dmem = s.dmem := hzm.trans (hvm.trans hmu)
-  exact publish_exec s z C _ p ra _ hC ((congrArg (fun x => x.regs.rdi.toBitVec) hk).trans hdi)
-    (call_after hk hc (hmem ▸ hm)) hk ha hmasked ((congrArg UInt64.toBitVec hnfinal).trans hvn)
+  refine label_step rfl ?_
+  refine eventually_weaken _ _ _ _ ?_ (publish_exec 72 publish_here u C _ p ra _ hC hdu
+    (call_after hku hc (hmu ▸ hm)) hvalue)
+  rintro st ⟨hpc, hr, hax⟩
+  exact ⟨hpc, ret_saved hku hr, hax⟩
 
 end
 

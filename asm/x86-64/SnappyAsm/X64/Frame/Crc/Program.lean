@@ -51,9 +51,9 @@ def tailCode : Program :=
    ins (.inc (.reg .rsi)), ins (.dec (.reg .r11)),
    ins (.jmp (.rel (.sub (.label ".Lsnappy_crc_tail") .after_current_instruction)))]
 
-def finishCode : Program :=
-  [.label ".Lsnappy_crc_finish",
-   ins (.mov (.reg .r11) (.mem (at_ .rdi 88))),
+/-- Finishes the register in R10, masks it, and returns it with the length. -/
+def publishCode : Program :=
+  [ins (.mov (.reg .r11) (.mem (at_ .rdi 88))),
    ins (.mov (.reg .rcx) (.imm (.int64 0xffffffff))),
    ins (.xor (.reg .r10) (.reg .rcx)),
    ins (.mov (.reg .rax) (.reg .r10)),
@@ -67,6 +67,8 @@ def finishCode : Program :=
    ins (.mov (.mem (at_ .rdi 80)) (.reg .rax)),
    ins (.mov (.mem (at_ .rdi 88)) (.reg .r10)),
    ins (.mov (.mem (at_ .rdi 96)) (.reg .r11)), ins .ret]
+
+def finishCode : Program := .label ".Lsnappy_crc_finish" :: publishCode
 
 /-- Loads the input, its length and the initial register from the context. -/
 def entryCode : Program :=

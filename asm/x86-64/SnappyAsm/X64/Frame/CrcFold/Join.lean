@@ -1,4 +1,5 @@
 import SnappyAsm.X64.Frame.CrcFold.Loop
+import SnappyAsm.Spec.CrcTail
 
 /-! # Constants, the join of the lanes, and the reduction to 32 bits -/
 
@@ -117,7 +118,7 @@ theorem reduce_high (i : Nat) (code : Here P i
     Eventually (step1 exe)
       (fun st => st.pc = (exe).addrOf (i + 7) ∧ Kept st.data s ∧ st.data.dmem = s.dmem ∧
         st.data.regs.rsi = s.regs.rsi ∧ st.data.regs.rdx = s.regs.rdx ∧
-        st.data.regs.r11 = s.regs.r11 ∧
+        st.data.regs.r11 = s.regs.r11 ∧ st.data.regs.r8 = s.regs.r8 ∧
         st.data.regs.r10.toBitVec =
           (BitVec.clmul ((getX s.zmms .mm0).extractLsb' 0 64) 0xdd45aab800000000#64 ^^^
             getX s.zmms .mm0).extractLsb' 64 64)
@@ -137,7 +138,7 @@ theorem reduce_high (i : Nat) (code : Here P i
   refine pxor_step code.tail.tail.tail.tail.head ?_
   refine punpckh_step code.tail.tail.tail.tail.tail.head rfl ?_
   refine movq_out_step code.tail.tail.tail.tail.tail.tail.head ?_
-    (Eventually.done _ ⟨rfl, ⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl⟩)
+    (Eventually.done _ ⟨rfl, ⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl⟩)
   dsimp only
   rw [getX_setX_self, getX_setX_self, getX_setX_self, getX_setX_ne _ _ h09, getX_setX_ne _ _ h09,
     getX_setX_ne _ _ h08, unpack_eq]
@@ -160,7 +161,7 @@ theorem reduce_barrett (i : Nat) (code : Here P i
     Eventually (step1 exe)
       (fun st => st.pc = (exe).addrOf (i + 8) ∧ Kept st.data s ∧ st.data.dmem = s.dmem ∧
         st.data.regs.rsi = s.regs.rsi ∧ st.data.regs.rdx = s.regs.rdx ∧
-        st.data.regs.r11 = s.regs.r11 ∧
+        st.data.regs.r11 = s.regs.r11 ∧ st.data.regs.r8 = s.regs.r8 ∧
         st.data.regs.r10.toBitVec = (c ^^^ product.setWidth 64) >>> 32)
       ⟨s, (exe).addrOf i⟩ := by
   intro c quotient product
@@ -191,14 +192,14 @@ theorem reduce_barrett (i : Nat) (code : Here P i
   intro f1
   refine shr32_step code.tail.tail.tail.tail.tail.tail.tail.head ?_
   intro f2
-  exact Eventually.done _ ⟨rfl, ⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl⟩
+  exact Eventually.done _ ⟨rfl, ⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- R10 := the register the lane in XMM0 stands for. -/
 theorem reduce_exec (i : Nat) (code : Here P i reduceCode) (s : MachineData) :
     Eventually (step1 exe)
       (fun st => st.pc = (exe).addrOf (i + 29) ∧ Kept st.data s ∧ st.data.dmem = s.dmem ∧
         st.data.regs.rsi = s.regs.rsi ∧ st.data.regs.rdx = s.regs.rdx ∧
-        st.data.regs.r11 = s.regs.r11 ∧
+        st.data.regs.r11 = s.regs.r11 ∧ st.data.regs.r8 = s.regs.r8 ∧
         st.data.regs.r10.toBitVec = (laneCrc (getX s.zmms .mm0)).zeroExtend 64)
       ⟨s, (exe).addrOf i⟩ := by
   have c1 := code.left.left.left.left
@@ -215,17 +216,17 @@ theorem reduce_exec (i : Nat) (code : Here P i reduceCode) (s : MachineData) :
   dsimp only at hb mb ob vb
   rw [oa _ (by decide) (by decide)] at vb
   refine eventually_trans _ _ _ _ (reduce_high _ c3 b) ?_
-  rintro ⟨d, pc⟩ ⟨rfl, hd, md, sid, dxd, nd, vd⟩
-  dsimp only at hd md sid dxd nd vd
+  rintro ⟨d, pc⟩ ⟨rfl, hd, md, sid, dxd, nd, kd, vd⟩
+  dsimp only at hd md sid dxd nd kd vd
   refine eventually_trans _ _ _ _ (constants_exec _ _ _ c4 d) ?_
   rintro ⟨e, pc⟩ ⟨rfl, re, de, me, oe, ke⟩
   dsimp only at re de me oe ke
   refine eventually_weaken _ _ _ _ ?_ (reduce_barrett _ c5 e ke)
-  rintro st ⟨hpc, hst, mst, sist, dxst, nst, vst⟩
+  rintro st ⟨hpc, hst, mst, sist, dxst, nst, kst, vst⟩
   have ea : Kept a s := ⟨by rw [ra]; rfl, da⟩
   have ee : Kept e d := ⟨by rw [re]; rfl, de⟩
   have r10 : e.regs.r10 = d.regs.r10 := by rw [re]; rfl
-  refine ⟨hpc, hst.trans (ee.trans (hd.trans (hb.kept.trans ea))), ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨hpc, hst.trans (ee.trans (hd.trans (hb.kept.trans ea))), ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [mst, me, md, mb, ma]
   · rw [sist, re]
     exact sid.trans (by rw [hb.regs, ra]; rfl)
@@ -233,8 +234,34 @@ theorem reduce_exec (i : Nat) (code : Here P i reduceCode) (s : MachineData) :
     exact dxd.trans (by rw [hb.regs, ra]; rfl)
   · rw [nst, re]
     exact nd.trans (by rw [hb.regs, ra]; rfl)
+  · rw [kst, re]
+    exact kd.trans (by rw [hb.regs, ra]; rfl)
   · rw [vst, high_word, r10, vd, vb, ← reduce_eq]
     rfl
+
+/-- R10 := the register after the quadword in `r`. -/
+theorem quad_exec (r : Reg64) (i : Nat) (code : Here P i (quadCode r)) (s : MachineData) :
+    Eventually (step1 exe)
+      (fun st => st.pc = (exe).addrOf (i + 32) ∧ Kept st.data s ∧ st.data.dmem = s.dmem ∧
+        st.data.regs.rsi = s.regs.rsi ∧ st.data.regs.rdx = s.regs.rdx ∧
+        st.data.regs.r11 = s.regs.r11 ∧ st.data.regs.r8 = s.regs.r8 ∧
+        st.data.regs.r10.toBitVec = (wordCrc (s.regs.get64 r)).zeroExtend 64)
+      ⟨s, (exe).addrOf i⟩ := by
+  have h09 : RegMm.mm0 ≠ .mm9 := by decide
+  have h90 : RegMm.mm9 ≠ .mm0 := by decide
+  refine movq_in_step code.left.head ?_
+  refine pxor_step code.left.tail.head ?_
+  refine punpckl_step code.left.tail.tail.head (v := s.regs.get64 r ++ 0#64) ?_ ?_
+  · dsimp only
+    rw [getX_setX_self, getX_setX_ne _ _ h90, getX_setX_self, unpack_eq, BitVec.xor_self]
+    simp only [Bool.false_eq_true, ite_false, low_wide]
+    rfl
+  refine eventually_weaken _ _ _ _ ?_ (reduce_exec (i + 3) code.right _)
+  rintro st ⟨hpc, hk, mem, si, dx, n, k, v⟩
+  refine ⟨hpc, ⟨hk.regs, hk.df⟩, mem, si, dx, n, k, ?_⟩
+  rw [v]
+  dsimp only
+  rw [getX_setX_self, wordCrc]
 
 end
 end SnappyAsm.X64.Frame.CrcFold
