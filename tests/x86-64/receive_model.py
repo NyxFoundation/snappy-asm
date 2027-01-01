@@ -202,6 +202,16 @@ def boundaries():
         # Cut behind the header the stream is refused or waits; whole, the frame is skipped.
         yield 1 << 20, varint(size) + MAGIC + header
         yield 1 << 20, varint(size) + MAGIC + header + bytes(body) + end
+    for kind in (0, 1):
+        # A data frame has at least the four bytes of its checksum.
+        for body in range(6):
+            header = varint(1) + MAGIC + bytes([kind, body, 0, 0])
+            yield 1, header
+            yield 1, header + (checked(b"") + b"\0")[:body] + b"next"
+    for last in (0, 1, 15, 16, 127, 128, 129):
+        # The length of a block has at most five bytes and 32 bits. One byte would follow here.
+        size = bytes([129, 128, 128, 128, last]) + b"\0" * (last > 127)
+        yield 1, varint(1) + MAGIC + frame(0, checked(b"x") + size + b"\0x") + b"next"
     for size in (0, 5, 6, 600, 65536):
         for over in (-1, 0, 1):
             last = frame(1, checked(data[:size]) + data[:size]) if size else b""

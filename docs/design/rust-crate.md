@@ -1,6 +1,6 @@
 ---
 title: Rust crate integration contract
-last_updated: 2026-12-31
+last_updated: 2027-01-01
 tags:
   - rust
   - snappy
@@ -51,6 +51,14 @@ alternating measurements and minimum times). Some small inputs are faster;
 these results do not establish parity on any complete workload set. Prefer
 Rust `snap` when speed matters; Verity adoption remains on hold.
 
+## Receiving a whole message
+
+`Clmul::receive_message` reads a length and its frames through the proved receive step. Its contract,
+the adapter and the premises of the theorem are in [receive-step.md](receive-step.md). It accepts the
+messages `read_framed` accepts after the same length, with `max_compressed` at `n + n/6 + 1024`, and
+checks every frame before the next is read. `read_framed` stays for callers on a CPU without
+PCLMULQDQ; it does not use the step.
+
 ## Frame contract
 
 The baseline is Verity #100 (`16f84f7e10fd636fef4fbb554cb819afdc24a408`),
@@ -96,7 +104,7 @@ responsibility. Success bytes and consumed positions match the baseline.
 Lean/Kraken proves only the native entries (all inputs, termination, exact
 results/rejection, memory ownership and SysV state). Rust framing, allocator,
 FFI address establishment, compiler, assembler/linker and CPU are outside those
-machine proofs. Kani checks five pure result/accounting harnesses; it does not execute
+machine proofs. Kani checks ten pure harnesses for results, accounting and read sizes; it does not execute
 native assembly or prove asynchronous framing. The context remains fully
 initialized. Rust's live input/output borrows and stack allocation establish
 disjointness; the linked table must match the proved read-only table at the
@@ -111,7 +119,7 @@ instruction comparison must reject it under GCC and Clang.
 
 CI preserves the producer's proof/audit/kernel/generated-source checks and
 adds GCC/Clang crate tests, differential mutations, fragmented/error I/O tests,
-allocation regressions, five Kani harnesses, an 80% line coverage floor and a
+allocation regressions, ten Kani harnesses, Miri on the receive adapter, an 80% line coverage floor and a
 separate rev-pinned Git consumer whose PATH rejects Lean/Lake/elan. That consumer
 tests raw limits, framed decoding and exact next-section positioning. Only the
 producer block benchmark detects the known byte-copy regression; consumer

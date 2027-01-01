@@ -9,9 +9,11 @@
 #include <sys/mman.h>
 #include "nyx_snappy.h"
 
-extern uint64_t nyx_snappy_test_abi(void *context, uint64_t (*entry)(nyx_snappy_receive_context *));
+extern uint64_t nyx_snappy_test_abi_stack(void *context, uint64_t (*entry)(nyx_snappy_receive_context *),
+                                          uint64_t stack);
 
-enum { PAGE = 4096, INPUT = 20 * PAGE, OUTPUT = 320 * PAGE, MAX_UNIT = 76490, FILL = 0xa5 };
+enum { PAGE = 4096, INPUT = 20 * PAGE, OUTPUT = 320 * PAGE, MAX_UNIT = 76490, FILL = 0xa5,
+       STACK = 16 };
 static uint64_t seed = 0x52454356;
 
 static uint64_t next_random(void) {
@@ -47,6 +49,18 @@ static size_t more_room(size_t need, size_t declared, size_t room) {
     }
 }
 
+/* The bytes a data frame says it holds: room is asked for these and only after the check of them. */
+static uint64_t promised(uint64_t kind, const uint8_t *body, size_t size) {
+    uint64_t value = 0;
+    assert(size >= 4);
+    if (kind == 1) return size - 4;
+    for (size_t i = 0;; ++i) {
+        assert(i < 5 && 4 + i < size && (i != 4 || body[8] < 16));
+        value |= (uint64_t)(body[4 + i] & 127) << 7 * i;
+        if (body[4 + i] < 128) return value;
+    }
+}
+
 static void receive(uint64_t cap, const uint8_t *stream, size_t size) {
     nyx_snappy_receive_context context;
     uint64_t state[8] = {0, cap, 0, 0, 0, 0, 0, 1};
@@ -74,7 +88,8 @@ static void receive(uint64_t cap, const uint8_t *stream, size_t size) {
             context.words[10] = (uintptr_t)output;
             context.words[11] = room;
             memcpy(before, output_area, OUTPUT);
-            const uint64_t status = nyx_snappy_test_abi(&context, nyx_snappy_v1_receive_step);
+            const uint64_t status = nyx_snappy_test_abi_stack(&context, nyx_snappy_v1_receive_step,
+                                                              STACK);
             const uint8_t *old = before + (output - output_area);
             /* Verified bytes, and bytes past the end of the message, never change. */
             assert(memcmp(output, old, produced) == 0);
@@ -90,6 +105,8 @@ static void receive(uint64_t cap, const uint8_t *stream, size_t size) {
                 assert(memcmp(output, old, room) == 0 && memcmp(context.words, state, 7 * 8) == 0);
                 assert(context.words[7] > room && context.words[7] <= state[2] &&
                        context.words[7] <= produced + 65536);
+                assert(state[0] == 2 && state[6] <= 1 &&
+                       context.words[7] == produced + promised(state[6], input, need));
                 move_output(&output, &room, produced, more_room(context.words[7], state[2], room));
                 continue;
             }

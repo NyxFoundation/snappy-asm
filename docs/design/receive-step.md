@@ -12,7 +12,8 @@ tags:
 One req/resp message, a `u64` length and the Snappy frames that carry that many bytes, received by
 one proved step that can stop and go on. Response codes, fork digests, SSZ and libp2p stay outside.
 What the step does is specified and proved as a function ([below](#the-step-as-a-function)), and a
-program does it ([below](#the-program)). The Rust interface is not there yet. Measurements in
+program does it ([below](#the-program)). In Rust it is `Clmul::receive_message`
+([below](#rust-interface-and-verity)). Measurements in
 [Results](#results) come from a prototype in C on the branch `measure/proved-receive`, those of the
 program from `measure/receive-crc-tail`.
 
@@ -96,7 +97,7 @@ after the whole message has arrived. It also allocates the size a frame header c
 the limit for the whole message, before a byte of that frame arrives.
 
 **Errors.** After `REJECTED` the state must not be used again, and the output is dropped. Output
-bytes from the verified size on are unspecified then; bytes from the end of the frame's room on
+bytes from the verified size on are unspecified then, up to the declared length; bytes from there on
 are unchanged. Nothing is returned to the caller but the error.
 
 **The next message.** `need` is 1, 4 or the size of a body whose header was accepted. The step asks
@@ -121,12 +122,13 @@ transport's `poll_read` could look at.
 How much to ask for is decided by a few lines of Rust outside the theorem, and they matter: one
 version of the prototype read past a short unit that followed a long one. The benchmark caught it
 and the tests did not, because their stream waited at every read. They now use packets that end
-anywhere. In the crate this decision becomes a pure function with a Kani proof that it never asks
-for more than the unit still needs.
+anywhere. In the crate (`src/receive.rs`) the decision is a pure function, `read_end`. Kani proves for
+all sizes that it asks for bytes of the unit only, for at most 2,048, and for at least one, and that a
+unit takes exactly its own bytes from any stream. With the prototype's error put back, the proof
+fails; a harness that expects this stays in the crate.
 
-Output is not cleared. That is sound because the `Vec` length is always the verified size, and the
-proof has to show two things: every byte below the new verified size has been written, and the step
-never reads output before writing it. The tests stop a message at every 101st byte and compare the
+Output is not cleared. That is sound because the `Vec` length is always the verified size, and by the
+theorem the new bytes follow the verified ones up to the new size, whatever the memory held before. The tests stop a message at every 101st byte and compare the
 live heap with the bounds above, nest one receive inside another's `poll_read`, and run under Miri
 with a model of the step; a model that claims bytes it did not write is caught.
 
@@ -173,24 +175,54 @@ Runs: [cold](https://github.com/NyxFoundation/snappy-asm/actions/runs/5301690042
 
 ```rust
 impl Clmul {
-    /// Reads one length-prefixed, framed message of at most `cap` bytes and leaves the stream
-    /// on the byte after it. On an error or when dropped, discard the stream.
+    /// The whole message of at most `cap` bytes. The stream is left on the byte after it.
     pub async fn receive_message<T: AsyncRead + Unpin>(self, io: &mut T, cap: usize)
+        -> io::Result<Vec<u8>>;
+
+    /// Only the length, and no byte after it.
+    pub async fn receive_length<T: AsyncRead + Unpin>(self, io: &mut T, cap: usize)
+        -> io::Result<Incoming>;
+}
+
+impl Incoming {
+    pub fn length(&self) -> usize;
+    /// The frames may have at most `max_compressed` bytes together.
+    pub async fn receive<T: AsyncRead + Unpin>(self, io: &mut T, max_compressed: usize)
         -> io::Result<Vec<u8>>;
 }
 ```
 
-It is a method of `Clmul`, so it cannot be called on a CPU without PCLMULQDQ. Verity keeps its
-Rust reader for that case and for other architectures.
+`receive_message` is `receive_length` and then `receive` with no limit but the one of the step. A caller that wants another rule for a
+message of length 0 calls the two itself:
+
+```rust
+let incoming = cpu.receive_length(io, cap).await?;
+if incoming.length() == 0 {
+    // `receive` would require the stream identifier here.
+}
+incoming.receive(io, max_compressed).await
+```
+
+`max_compressed` is for a caller with a lower limit than `n + n/6 + 1024`, such as the
+`32 + n + n/6` of consensus-specs. The program and its theorem keep their fixed limit. After each accepted
+header the state holds the exact size of all frames so far, and Rust compares that number before it asks
+for the body. So the lower limit is one comparison outside the proof, on a number the proof covers; a
+higher limit than the step's has no effect.
+
+They are methods of `Clmul`, so they cannot be called on a CPU without PCLMULQDQ. Verity keeps its
+Rust reader for that case and for other architectures. On an error, or when a future is dropped, the
+stream has to be discarded; `receive` takes `Incoming` by value, so a failed message cannot go on.
 
 In Verity one function changes, `read_chunk_payload_with_total` in `reqresp/codec.rs`. Requests,
-responses and error chunks of both the lean and the beacon codec go through it, and its text is
-identical on `orb-devnet-1` and `pq-devnet-5`:
+responses and error chunks of both the lean and the beacon codec go through it. Empty messages are read
+before it, and its caller says which limit the frames have:
 
 ```rust
 static CPU: LazyLock<Option<Clmul>> = LazyLock::new(Clmul::detect);
 if let Some(cpu) = *CPU {
-    return cpu.receive_message(io, max_chunk.min(remaining_total)).await;
+    let incoming = cpu.receive_length(io, max_chunk.min(remaining_total)).await?;
+    let frames = frames.max_compressed(incoming.length());
+    return incoming.receive(io, frames).await;
 }
 ```
 
@@ -225,15 +257,14 @@ be relied on for.
 
 | Point | Here | Elsewhere |
 | --- | --- | --- |
-| All frames together | At most `n + n/6 + 1024` bytes, as in leanSpec and Verity | consensus-specs: a reader must not read more than `32 + n + n/6`. What a normal writer sends is within both; the difference takes frames that are skipped |
+| All frames together | At most `n + n/6 + 1024` bytes, as in leanSpec | consensus-specs: a reader must not read more than `32 + n + n/6`. The crate takes that limit from its caller. What a normal writer sends is within both; the difference takes frames that are skipped |
 | A skipped frame | At most 76,490 bytes, as `snap` | The framing format allows 16 MiB |
-| A message of length 0 | Its stream identifier is required, as in leanSpec and Verity | `snap` in Rust and `snappy` in Go write nothing for empty data, so a peer that uses them as they are sends the length alone. This reader then waits, or refuses what follows |
+| A message of length 0 | Its stream identifier is required, as in leanSpec. Verity reads empty messages before it comes here | `snap` in Rust and `snappy` in Go write nothing for empty data, so a peer that uses them as they are sends the length alone. This reader then waits, or refuses what follows |
 | Leading zeros in the length | Accepted, as in Verity | consensus-specs recommends the shortest form to writers |
 | Bytes after a request | Left in the stream | consensus-specs calls such a request invalid. That is for the caller to check |
 
-The rule for length 0 stays as it is, so that adopting this reader changes nothing in Verity. The crate
-will read the length first and let the caller look at it before the frames (`receive_length`), so the
-rule can change there without a new proof.
+The rule for length 0 stays as it is. The crate reads the length first and lets the caller look at it
+before the frames (`receive_length`), so a caller can have another rule without a new proof.
 
 ### What checks it
 
@@ -246,10 +277,12 @@ too little room, and a grammar without any message are all noticed.
 The limits are the same constants in the grammar and in the step, so no proof notices a wrong value.
 `receive_check.py` does. It compares the executable specification with a reader written from the
 framing rules on 4,728 short streams (whole, cut, changed, followed by another message, over the cap)
-and on 39 at the limits: frames of 65,535 to 65,537 bytes, bodies of 76,489 to 76,491, all frames
-together one below, at and one above their limit, and messages of several full frames. Each limit
+and on 70 at the limits: frames of 65,535 to 65,537 bytes, bodies of 76,489 to 76,491, all frames
+together one below, at and one above their limit, data frames too short for a checksum, block lengths of more than
+32 bits, and messages of several full frames. Each limit
 moved by one, up or down, fails the comparison. 84 more streams come from `snap`'s frame writer, with
-the answers of Verity's reader, among them messages of two and three frames.
+the answers of Verity's reader, among them messages of two and three frames; the specification and the assembly are both run on all
+84.
 
 ## The program
 
@@ -273,17 +306,23 @@ output that has room for the verified bytes, whatever it contains behind them:
 - The reply is the one of `Spec.Receive.step` for that state, that input and that capacity. For more
   input the context holds the next state and its need, and the new bytes follow the verified ones.
   When room is missing, state and output are as before.
-- The input, the verified output and the output from the end of the message on are unchanged, and so
+- The input, the verified output and the output from the declared length on are unchanged, and so
   is all other memory but the context and 16 bytes of stack below the return address.
+
+One call leads to the next (`Calls`). `first_call`: a context with the cap and zeros meets the premises
+above. `next_call`: after the answer 1 the context meets them for an input of the size in word 7, and
+after the answer 2 for the same input and any output as long as the one before or longer, if the caller
+has written nothing but words 8 to 11.
 
 The reply does not depend on what the output holds behind the verified bytes, so that may be
 uninitialized memory.
 
 The audit states this contract again in its own words, and applies it to the compressed frame of the
-constructed message. `receive_check.py --cc` runs the released assembly on all the streams above. The
+constructed message. It does the same for the two theorems about calls. `receive_check.py --cc` runs the released assembly on all the streams above. The
 input is read-only next to an inaccessible page, the output ends at one, its room changes at random
-and is sometimes still too small, and saved registers, stack and flags are checked at every call. 16
-mutations of the assembly are noticed.
+and is sometimes still too small, and saved registers, flags and the 512 bytes of stack below the 16 that are granted are checked at every
+call. So is the room asked for, against the length the frame gives. 19 mutations of the assembly are
+noticed.
 
 ### Measured before the proof
 
@@ -296,7 +335,7 @@ Lowest 95% bound over all messages:
 | EPYC 9V74, generated | 1.405 | 1.717 | 1.296 |
 | EPYC 7763, generated | 1.711 | 1.825 | 1.286 |
 | Xeon 6973P-C, 6975P-C, 8370C, 8573C, generated | 1.823 | 1.908 | 1.724 |
-| Ryzen 9 PRO 8945HS, 1,003 captured | 1.443 | 1.547 | 1.390 |
+| Ryzen 9 PRO 8945HS, 1,003 captured | 1.443 | 1.547 | 1.339 |
 
 On EPYC 9V45 a second machine gave 1.185 with waits, beside 1.186 for the C prototype in the same run.
 
@@ -305,10 +344,65 @@ Runs: [cold](https://github.com/NyxFoundation/snappy-asm/actions/runs/5307049835
 [waits](https://github.com/NyxFoundation/snappy-asm/actions/runs/53070503808),
 [waits on EPYC 9V45](https://github.com/NyxFoundation/snappy-asm/actions/runs/53081042489).
 
-## What is left
+### Measured through the crate
 
-The crate: `receive_message` with the adapter above, its tests, and Miri on a model of the step.
+`Clmul::receive_message`, otherwise as above:
 
-The adapter's loop stays Rust. The theorems cover every step and their composition, and assume that
-the adapter passes exactly the bytes it was asked for. Kani covers the size of each read, tests and
-Miri the rest.
+| CPU, messages | Cold | Warm | Waits |
+| --- | ---: | ---: | ---: |
+| EPYC 9V45, 1,992 generated | 1.312 | 1.440 | 1.181 |
+| EPYC 9V74, generated | 1.427 | 1.725 | 1.271 |
+| EPYC 7763, generated | 1.734 | 1.803 | 1.274 |
+| Xeon 6973P-C, 6975P-C, 8573C, generated | 1.810 | 1.903 | 1.699 |
+| Ryzen 9 PRO 8945HS, 1,003 captured | XC | XW | XP |
+
+Runs: [cold](https://github.com/NyxFoundation/snappy-asm/actions/runs/53097152165),
+[warm](https://github.com/NyxFoundation/snappy-asm/actions/runs/53097154930),
+[waits](https://github.com/NyxFoundation/snappy-asm/actions/runs/53097157672). They were made before the
+crate marked a finished state and compared the limit of the caller, which are two stores and one
+comparison more for each step. The program is the same.
+
+## What the theorem assumes, and who provides it
+
+`receiveStep_spec` has premises. Each call in `src/ffi.rs` (`ReceiveState::step`) has to meet all of
+them:
+
+| Premise | Why it holds in Rust |
+| --- | --- |
+| The context has 352 bytes that the call owns | `ReceiveContext` is `repr(C)`, a local variable, passed as `&mut`; its size and the order of its fields are checked at compile time |
+| It holds a valid state (`Encodes`, `Valid`) | `ReceiveState` is private to the module. It is made by `new`, which is `start` (`start_valid`), and only replaced by what a call with result 0 or 1 left, which is valid again (`next_call`). After any other answer its `need` is 0, and `step` refuses to run |
+| The cap is below 2^63 | `new` takes the smaller of the cap and `isize::MAX`. No `Vec` can be longer |
+| The input has exactly the size the state asks for, and words 8 and 9 describe it | `step` asserts `input.len() == need()` and takes both words from the slice |
+| The input is readable and does not change during the call | It is a `&[u8]` |
+| The output has the capacity in word 11, and words 10 and 11 describe it | Both come from the same `Vec`, borrowed as `&mut` |
+| The output has room for the verified bytes, and they are the ones earlier steps wrote | `step` asserts `output.len()` is the verified size in the state. State and output are fields of one `Receiver` |
+| Behind the verified bytes the output may hold anything | The theorem is about every content, so spare capacity may be uninitialized |
+| Context, input, output, stack and table do not overlap | The context is a local variable, the input is in a `Vec` of its own (the thread's buffer or `held`, never the output), and the output is borrowed exclusively. The table is in the program's read-only code, which no Rust object overlaps |
+| No region wraps around the address space | Rust allocations are at most `isize::MAX` bytes and do not wrap |
+| A capacity of 0 has no memory behind its pointer | The region is empty then, and the theorem allows it: the step owns no byte of it and asks for room first |
+| The stack pointer is 8 below a multiple of 16, and the direction flag is clear | The System V ABI at every `extern "C"` call |
+| 16 bytes below the return address are free | The stack of the thread. The step needs less than any Rust function it is called from |
+| The table is where the program looks for it, with its proved bytes | One object holds both. `check_table_image.py` and `check_rust_image.py` compare the linked bytes and the address |
+| The CPU has the instructions | SSE2 is part of x86-64. For PCLMULQDQ `step` takes a `Clmul`, which only `Clmul::detect` makes |
+| No alignment of context, input or output | There is no such premise: all loads and stores allow any address |
+
+What the theorem gives back is used in three places: `set_len` to the new verified size, the next
+`need`, and the room asked for. Each is checked again before it is used, and a value the theorem
+excludes ends the message with an error.
+
+Five of these are rules the crate itself has to follow from call to call:
+
+| Rule | Where it is kept | What checks it |
+| --- | --- | --- |
+| The state is private, and no step follows a complete or refused message | `ReceiveState` has a private field. `step` sets `need` to 0 before the call and only the answers 1 and 2 give it a value again. `receive` consumes `Incoming` | `should_take_no_further_step_when_the_message_is_complete_or_refused` |
+| The cap is below 2^63 | `ReceiveState::new` | `should_refuse_before_allocating_when_the_length_exceeds_the_cap` passes the largest `usize` |
+| The input has exactly `need` bytes, and the same bytes come again after a request for room | `read_end` never asks for more, `step` asserts the size, `advance` calls it twice with one slice | Kani on `read_end` and on a whole unit; streams that split and wait anywhere |
+| A larger output starts with the verified bytes | `Vec::try_reserve_exact` moves the bytes within the length, and the length is the verified size | Miri; messages of several frames |
+| The length of the `Vec` is set only after the answers 0 and 1, to the verified size | One `set_len`, in that arm, after a check against the capacity | Miri, with a model that claims bytes it did not write |
+
+## What stays outside the proof
+
+The loop that reads, waits and grows the buffers is Rust. Kani covers the sizes of its reads and
+buffers, tests run it on streams that split, wait, stop, end and change at every place, and Miri runs
+it with a model of the step in place of the assembly; a model that claims bytes it did not write is
+caught. The stream, the allocator, the assembler, the linker and the CPU are trusted.

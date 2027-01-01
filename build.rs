@@ -12,6 +12,7 @@ fn main() {
         "asm/x86-64/generated/copy-crc32c-clmul.s",
         "asm/x86-64/generated/block-length.s",
         "asm/x86-64/generated/decompress-block.s",
+        "asm/x86-64/generated/receive-step.s",
     ];
     for assembly in assemblies {
         println!("cargo:rerun-if-changed={assembly}");

@@ -3,6 +3,7 @@ import SnappyAsm.X64
 import SnappyAsm.X64.Frame.Concrete
 import SnappyAsm.X64.Frame.CrcFold.Concrete
 import SnappyAsm.Spec.Receive.Example
+import SnappyAsm.X64.Receive.Calls
 import SnappyAsm.X64.Receive.Concrete
 import Lean.Util.CollectAxioms
 
@@ -268,6 +269,57 @@ def certifiedReceiver : CertifiedReceiver :=
   ⟨Receive.receive, Receive.receive_done, Receive.receive_waiting, Receive.receive_rejected,
     Receive.receive_limits, Receive.receive_calls, Receive.receive_step,
     Receive.receive_length⟩
+
+/-! ### One native call after the other
+
+What `ReceiveStepContract` asks of a call holds for the first one and, after an answer that wants
+another, for that one. The caller writes words 8 to 11 in between. -/
+
+/-- The context has state `s`, which is valid for `size` bytes of input and an output of `capacity`. -/
+def Ready (C : List UInt8) (s : Receive.State) (size capacity : Nat) : Prop :=
+  C.length = 352 ∧ Receive.Encodes C s ∧ Receive.Valid s size ∧ s.produced ≤ capacity
+
+/-- Words 8 to 11 may have changed, and only they. -/
+def CallerWrote (C C' : List UInt8) : Prop :=
+  C'.length = C.length ∧ ∀ j < 8, qwordAt C' j = qwordAt C j
+
+def FirstCallContract : Prop :=
+  ∀ (C : List UInt8) (cap capacity : Nat), C.length = 352 → cap < 2 ^ 63 → qwordAt C 0 = 0#64 →
+    qwordAt C 1 = .ofNat 64 cap → (∀ j < 7, 2 ≤ j → qwordAt C j = 0#64) →
+    Ready C (Receive.start cap) 1 capacity
+
+def NextCallContract : Prop :=
+  ∀ (C C' O O' B : List UInt8) (s : Receive.State) (code : BitVec 64), C.length = 352 →
+    Receive.Valid s B.length → s.produced ≤ O.length → Receive.Untouched s O O' →
+    Receive.Answers s O (Receive.step s B O.length) code C O' → CallerWrote C C' →
+    (code = 1#64 → ∃ s' : Receive.State, Ready C' s' (qwordAt C 7).toNat O'.length) ∧
+      (code = 2#64 → ∀ capacity, O.length ≤ capacity → Ready C' s B.length capacity)
+
+structure CertifiedCalls where
+  first : FirstCallContract
+  next : NextCallContract
+
+theorem first_call_checked : FirstCallContract := by
+  intro C cap capacity hC hcap zero word zeros
+  obtain ⟨encodes, valid, nothing⟩ := Receive.first_call C cap hcap word fun j small other => by
+    rcases Nat.lt_or_ge j 2 with h | h
+    · obtain rfl : j = 0 := by omega
+      exact zero
+    · exact zeros j small h
+  exact ⟨hC, encodes, valid, by rw [nothing]; exact Nat.zero_le _⟩
+
+theorem next_call_checked : NextCallContract := by
+  intro C C' O O' B s code hC valid room untouched answers ⟨size, same⟩
+  obtain ⟨more, again⟩ := Receive.next_call C C' O O' B s code valid room untouched answers same
+  refine ⟨fun one => ?_, fun two capacity wider =>
+    ⟨size.trans hC, again two, valid, Nat.le_trans room wider⟩⟩
+  obtain ⟨s', encodes, valid', fits⟩ := more one
+  exact ⟨s', size.trans hC, encodes, valid', fits⟩
+
+theorem certifiedCalls : CertifiedCalls := ⟨first_call_checked, next_call_checked⟩
+
+def callTheorems : List Lean.Name :=
+  [``SnappyAsm.X64.Receive.first_call, ``SnappyAsm.X64.Receive.next_call]
 
 def receiveTheorems : List Lean.Name :=
   [``Receive.receive_done, ``Receive.receive_waiting, ``Receive.receive_rejected,
@@ -554,7 +606,8 @@ run_cmd do
   let owned (name : Name) : Bool := match env.getModuleIdxFor? name with
     | some index => (`SnappyAsm).isPrefixOf env.header.moduleNames[index.toNat]!
     | none => true
-  let roots := ``certifiedEntrypoints :: ``certifiedReceiver :: finalTheorems ++ receiveTheorems
+  let roots := ``certifiedEntrypoints :: ``certifiedReceiver :: ``certifiedCalls ::
+    finalTheorems ++ receiveTheorems ++ callTheorems
   let (items, names) := collect find owned roots
   for name in names do
     let some info := find name | throwError "Unknown constant {name}"

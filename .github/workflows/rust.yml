@@ -11,7 +11,7 @@ permissions:
 jobs:
   rust-crate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
@@ -47,7 +47,18 @@ jobs:
         run: |
           cargo install --locked cargo-llvm-cov --version 0.8.7
           cargo llvm-cov --locked --summary-only --fail-under-lines 80
-      - name: Verify all five boundary harnesses
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: nightly-2026-09-17
+          components: miri, rust-src
+      - name: Run the receive adapter under Miri, and reject a step that claims unwritten bytes
+        env:
+          CARGO_TARGET_DIR: target/miri
+        run: |
+          cargo +nightly-2026-09-17 miri test --locked --lib receive
+          if RUSTFLAGS='--cfg snappy_broken_step' cargo +nightly-2026-09-17 miri test --locked --lib receive > "$RUNNER_TEMP/miri.log" 2>&1; then exit 1; fi
+          grep 'memory is uninitialized' "$RUNNER_TEMP/miri.log"
+      - name: Verify all ten boundary harnesses
         run: |
           cargo install --locked kani-verifier --version 0.68.0
           cargo kani setup
