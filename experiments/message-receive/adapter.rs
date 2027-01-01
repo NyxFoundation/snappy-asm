@@ -165,6 +165,7 @@ unsafe extern "C" {
     pub fn pieces_4096_receive_step(step: *mut receive::Step) -> u64;
     pub fn pieces_8192_receive_step(step: *mut receive::Step) -> u64;
     pub fn tail_crc_receive_step(step: *mut receive::Step) -> u64;
+    pub fn nyx_snappy_v1_receive_step(step: *mut receive::Step) -> u64;
     pub fn fold_only_receive_step(step: *mut receive::Step) -> u64;
     pub fn short_tail_receive_step(step: *mut receive::Step) -> u64;
 }

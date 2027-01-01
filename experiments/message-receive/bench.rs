@@ -87,7 +87,7 @@ const fn native(name: &'static str, crc: Crc, decode: Decode, lean: bool) -> Can
     Candidate { name, kind: Kind::Callback(Native { crc, decode, lean }) }
 }
 
-const CANDIDATES: [Candidate; 25] = [
+const CANDIDATES: [Candidate; 26] = [
     native("vector-slice32", Crc::Table, Decode::Vector, false),
     native("vector-crc32x3", Crc::Parallel, Decode::Vector, false),
     Candidate { name: "rust-one-pass", kind: Kind::OnePass },
@@ -97,6 +97,7 @@ const CANDIDATES: [Candidate; 25] = [
     Candidate { name: "scratch-fold-only", kind: Kind::Resumable(adapter::fold_only_receive_step, usize::MAX) },
     Candidate { name: "sliced", kind: Kind::Resumable(adapter::fold_only_receive_step, adapter::receive::SLICE) },
     Candidate { name: "sliced-tail-crc", kind: Kind::Resumable(adapter::tail_crc_receive_step, adapter::receive::SLICE) },
+    Candidate { name: "step", kind: Kind::Resumable(adapter::nyx_snappy_v1_receive_step, adapter::receive::SLICE) },
     Candidate { name: "pieces-2048", kind: Kind::Resumable(adapter::pieces_2048_receive_step, usize::MAX) },
     Candidate { name: "pieces-4096", kind: Kind::Resumable(adapter::pieces_4096_receive_step, usize::MAX) },
     Candidate { name: "pieces-8192", kind: Kind::Resumable(adapter::pieces_8192_receive_step, usize::MAX) },

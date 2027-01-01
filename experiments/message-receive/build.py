@@ -72,6 +72,8 @@ def compile_objects(directory):
     for name in ('crc-masked', 'crc-copy'):
         proved.append(directory / (name + '.o'))
         subprocess.run(['gcc', '-c', str(HERE / (name + '.s')), '-o', str(proved[-1])], check=True)
+    proved.append(directory / 'receive-step.o')
+    subprocess.run(['gcc', '-c', str(HERE / 'receive-step.s'), '-o', str(proved[-1])], check=True)
     for size in (2048, 4096, 8192):
         proved.append(directory / f'pieces-{size}-step.o')
         subprocess.run([*flags, '-DFOLD_ONLY', f'-DPIECE={size}', f'-DSTEP=pieces_{size}_receive_step', '-DDECODER=prototype_fast_decode', '-c', str(HERE / 'resume.c'), '-o', str(proved[-1])], check=True)
