@@ -63,6 +63,26 @@ def reject_empty_output_frame(lean, environment, temporary, module, name, addres
     print(f"Concrete call audit rejected an empty {name}")
 
 
+def reject_empty_message(lean, environment, temporary):
+    """With a grammar that no bytes satisfy, the constructed message cannot be one."""
+    module = Path("SnappyAsm/Spec/Receive/Message.lean")
+    library = overlay_cache(ROOT, temporary, module)
+    source = temporary / "src" / module
+    source.parent.mkdir(parents=True, exist_ok=True)
+    original = (ROOT / "lean" / module).read_text()
+    marker = "  word : n < 2 ^ 64\n"
+    assert original.count(marker) == 1
+    source.write_text(original.replace(marker, "  word : False ∧ n < 2 ^ 64\n"))
+    result = run_lean(lean, environment, source, temporary / "src", library / module.with_suffix(".olean"))
+    assert result.returncode == 0, result.stdout + result.stderr
+    env = dict(environment, LEAN_PATH=str(library) + os.pathsep + environment["LEAN_PATH"])
+    example = ROOT / "lean/SnappyAsm/Spec/Receive/Example.lean"
+    result = run_lean(lean, env, example, ROOT / "lean")
+    output = result.stdout + result.stderr
+    assert result.returncode != 0 and "False" in output, output
+    print("The constructed message rejected a grammar without messages")
+
+
 def check_witnesses():
     lean, environment = lean_environment(ROOT)
     with tempfile.TemporaryDirectory(prefix="snappy-witness-") as directory:
@@ -73,6 +93,8 @@ def check_witnesses():
                                  "Frame/CrcFold/Concrete.lean", "copyFrame", 682)
         reject_empty_output_frame(lean, environment, temporary,
                                  "Block/Concrete.lean", "blockFrame", 2734)
+    with tempfile.TemporaryDirectory(prefix="snappy-message-") as directory:
+        reject_empty_message(lean, environment, Path(directory))
 
 
 if __name__ == "__main__":

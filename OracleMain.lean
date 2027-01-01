@@ -1,5 +1,6 @@
 import SnappyAsm.Spec.Frame
 import SnappyAsm.Spec.Block.Decode
+import SnappyAsm.Spec.Receive.Step
 
 /-- The native tests feed decimal bytes to the executable pure Lean spec. -/
 def parseBytes (line : String) : Except String (List UInt8) :=
@@ -22,9 +23,21 @@ def lengthLine (line : String) : Except String String := do
   | .error _ => return "1 0 0"
   | .ok header => return s!"0 {header.value} {header.consumed}"
 
+/-- The cap and a stream; the answer is `done` with the bytes left and the message, `waiting` with
+the bytes missing and the output so far, or `rejected`. -/
+def receiveLine (line : String) : Except String String := do
+  let words := line.trimAscii.toString.splitOn " " |>.filter (· != "")
+  let some cap := words.head?.bind String.toNat? | .error "missing cap"
+  let bytes ← parseBytes (String.intercalate " " words.tail)
+  let shown (output : List UInt8) := String.intercalate " " (output.map (toString ∘ UInt8.toNat))
+  return match SnappyAsm.Spec.Receive.receive cap bytes with
+    | .done output rest => s!"done {rest.length} {shown output}"
+    | .waiting _ need output pending => s!"waiting {need - pending.length} {shown output}"
+    | .rejected => "rejected"
+
 def main (args : List String) : IO UInt32 := do
-  if args != [] && args != ["--block"] && args != ["--length"] then
-    IO.eprintln "usage: oracle [--block|--length]"
+  if args != [] && args != ["--block"] && args != ["--length"] && args != ["--receive"] then
+    IO.eprintln "usage: oracle [--block|--length|--receive]"
     return 1
   let input ← IO.getStdin
   let output ← IO.getStdout
@@ -32,7 +45,8 @@ def main (args : List String) : IO UInt32 := do
     let line ← input.getLine
     if line.isEmpty then break
     let result := if args == ["--block"] then blockLine line
-      else if args == ["--length"] then lengthLine line else do
+      else if args == ["--length"] then lengthLine line
+      else if args == ["--receive"] then receiveLine line else do
       let bytes ← parseBytes line
       pure s!"{(SnappyAsm.Spec.maskedCrc32c bytes).toNat}"
     match result with
