@@ -50,9 +50,10 @@ pub fn masked_crc32c(bytes: &[u8]) -> io::Result<u32> {
 /// Get it once and keep it: it is `Copy`, and no other value lets them be called. Without
 /// it use [`masked_crc32c`], or another implementation.
 ///
-/// The folding checksums use no table. They pay off on long inputs; below about 512 bytes a
-/// checksum with the SSE4.2 instruction is faster. `docs/design/crc-folding.md` has the
-/// measurements by length.
+/// The folding checksums use no table. They pay off on long inputs. Where a checksum with the
+/// SSE4.2 instruction stops being faster depends on `length % 128`: on a Ryzen 9 PRO 8945HS at
+/// 512 bytes, but only after 1,151 for a remainder of 127. `docs/design/crc-folding.md` has
+/// the measurements by length.
 #[derive(Clone, Copy, Debug)]
 pub struct Clmul(());
 

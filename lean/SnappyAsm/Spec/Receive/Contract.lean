@@ -1,4 +1,4 @@
-import SnappyAsm.Spec.Receive.Limits
+import SnappyAsm.Spec.Receive.Calls
 
 /-! # What is promised about receiving
 
@@ -33,5 +33,35 @@ theorem receive_limits (cap : Nat) (hcap : cap < 2 ^ 63) (stream output pending 
     (s : State) (need : Nat) (h : receive cap stream = .waiting s need output pending) :
     Valid s need ∧ pending.length < need ∧ output.length ≤ s.declared :=
   waiting_limits cap hcap stream output pending s need h
+
+/-- **Room and retries do not matter.** However much room the caller gives each step, and however
+often it has to repeat one, the outcome is that of `receive`; and it can get there. -/
+theorem receive_calls (cap : Nat) (hcap : cap < 2 ^ 63) (stream : List UInt8) (outcome : Outcome) :
+    Calls (start cap) 1 [] stream outcome ↔ receive cap stream = outcome :=
+  ⟨fun calls => run_of_calls calls (start_valid cap hcap),
+    fun h => h ▸ calls_of_run _ _ _ _ (start_valid cap hcap)⟩
+
+/-- **One call.** From a valid state and its unit, a step that asks for room wants more than it was
+given and no more than the message, and with that much it does not ask again. Any other step keeps
+the state valid and adds exactly the new output, and a message ends complete. -/
+theorem receive_step (s : State) (input : List UInt8) (capacity : Nat) (valid : Valid s input.length) :
+    match step s input capacity with
+    | .input s' need bytes => Valid s' need ∧ s'.cap = s.cap ∧ s'.produced = s.produced + bytes.length
+    | .room need => capacity < need ∧ s.produced < need ∧ need ≤ s.declared ∧
+        ∀ more, need ≤ more → ∀ n, step s input more ≠ .room n
+    | .done _ bytes => s.produced + bytes.length = s.declared ∧ s.declared ≤ s.cap
+    | .rejected => True := by
+  cases reply : step s input capacity with
+  | input s' need bytes =>
+    have kept := step_input valid rfl reply
+    exact ⟨kept.valid, kept.cap, kept.produced⟩
+  | room need =>
+    have bounds := step_room valid.produced reply
+    refine ⟨bounds.1, bounds.2.1, bounds.2.2, fun more enough n h => ?_⟩
+    rw [step_again valid.produced reply enough] at h
+    have := step_room valid.produced h
+    omega
+  | done s' bytes => exact step_done valid reply
+  | rejected => trivial
 
 end SnappyAsm.Spec.Receive

@@ -70,6 +70,10 @@ WEAKER_SPEC = [
     ("receive", SPEC + "Receive/Message.lean", "SnappyAsm.Spec.Receive.checked",
      [("    Block.littleEndian (body.take 4) = (maskedCrc32c data).toNat",
        "    (maskedCrc32c data).toNat = (maskedCrc32c data).toNat")]),
+    # A caller that never has too little room.
+    ("receive", SPEC + "Receive/Calls.lean", "SnappyAsm.Spec.Receive.Calls.room",
+     [("      (reply : step s (stream.take need) capacity = .room more)",
+       "      (reply : False ∧ step s (stream.take need) capacity = .room more)")]),
     # No message at all, which every refusal satisfies.
     ("receive", SPEC + "Receive/Message.lean", "SnappyAsm.Spec.Receive.Length.mk",
      [("  word : n < 2 ^ 64", "  word : False ∧ n < 2 ^ 64")]),

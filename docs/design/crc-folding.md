@@ -93,7 +93,8 @@ proves `pclmulqdq` and the vector moves used here against Intel's specification.
 ## Speed
 
 `python3 tests/x86-64/benchmark.py --folding` times the emitted code beside `snap` 1.1.2,
-which uses the SSE4.2 CRC instruction. It prints this table and has no pass mark. The
+which uses the SSE4.2 CRC instruction. It prints this table, and CI requires
+both entries to beat the table entry: 1.1 times at 127 bytes and twice at 64 KiB. The
 ratios are `snap`'s time divided by the time of the entry, so below 1 the entry is slower.
 The copying entry is compared with a `memcpy` followed by `snap`'s checksum. Best of 200
 rounds on a Ryzen 9 PRO 8945HS, GCC 16.2.0, Rust 1.97.1:
@@ -119,6 +120,10 @@ rounds on a Ryzen 9 PRO 8945HS, GCC 16.2.0, Rust 1.97.1:
 | 65,536 | 4,809 | 1.49 | 0.34 | 5,550 | 1.72 |
 | 2,097,152 | 153,846 | 1.50 | 0.34 | 185,986 | 1.81 |
 
+Inputs with one to a few bytes after the last whole lane, such as 1, 9, 17, 33, 129 or 257 bytes, take
+up to 7 ns longer than with a table that is in the cache (1.2 to 1.7 times for the checksum alone).
+Longer remainders are faster, and so is every length when the table is not cached.
+
 What is left after the rounds of 128 bytes takes at most about 25 ns: up to seven lanes one after the
 other and three reductions.
 
@@ -126,13 +131,19 @@ Before the proof, the assembly was measured inside the whole receive path, on 1,
 1,003 captured messages, one at a time, against Verity's Rust receiver with `snap`. Lowest 95% bound
 of the ratio over all messages; above 1 the new receiver is faster:
 
-| CPU | Input not cached | Input cached | Stream waits after every 4 KiB |
+| CPU | Input not cached | Input cached | Stream waits |
 | --- | ---: | ---: | ---: |
 | EPYC 9V45 | 1.358 | 1.391 | 1.217 |
 | EPYC 9V74 | 1.437 | 1.703 | 1.285 |
 | EPYC 7763 | 1.758 | 1.857 | 1.289 |
 | Xeon 6973P-C, 6975P-C, 8573C | 1.802 | 1.911 | 1.738 |
-| Ryzen 9 PRO 8945HS, captured | 1.437 | 1.580 | 1.175 |
+| Ryzen 9 PRO 8945HS, captured | 1.437 | 1.580 | 1.362 |
+
+"Waits" is the lower of two streams, both not cached: one waits once at the start (1.443 on the Ryzen),
+the other after every 4 KiB (1.362). The Ryzen is a shared host. These two are from a run in which
+never more than half of its CPU time was used. In runs with all of it used for a time the lowest
+bound fell to 1.18, for the C version of the checksum just as for this one, and it rose above 1.40
+again in the next round.
 
 Runs: [not cached](https://github.com/NyxFoundation/snappy-asm/actions/runs/53069275621),
 [cached](https://github.com/NyxFoundation/snappy-asm/actions/runs/53069278383),

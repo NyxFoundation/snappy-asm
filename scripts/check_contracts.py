@@ -21,6 +21,8 @@ CONTRACTS = (
     (SPEC, "Receive/Contract", "receive_waiting"),
     (SPEC, "Receive/Contract", "receive_rejected"),
     (SPEC, "Receive/Contract", "receive_limits"),
+    (SPEC, "Receive/Contract", "receive_calls"),
+    (SPEC, "Receive/Contract", "receive_step"),
 )
 
 

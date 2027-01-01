@@ -6,7 +6,7 @@ import block_model
 from crc_vectors import masked
 
 MAGIC = b"\xff\x06\x00\x00sNaPpY"
-MAX_BODY, MAX_BLOCK = 76490, 65536
+MAX_BODY, MAX_BLOCK, EXTRA = 76490, 65536, 1024
 
 
 class Short(Exception):
@@ -59,7 +59,7 @@ def receive(cap, stream):
             break
     if declared > cap:
         raise Malformed
-    budget, first = declared + declared // 6 + 1024, True
+    budget, first = declared + declared // 6 + EXTRA, True
     while first or len(output) < declared:
         header = take(4)
         kind, size = header[0], int.from_bytes(header[1:], "little")
@@ -173,3 +173,51 @@ def streams(count, seed=0x52454356):
     for prefix in (b"\x80" * 10, b"\xff" * 9 + b"\x01", b"\xff" * 9 + b"\x02", b"\xff" * 8 + b"\x7f",
                    b"\x80" * 9 + b"\x00", b"\x80" * 10 + b"\x00", b""):
         yield cap, prefix + MAGIC
+
+
+def checked(data):
+    return masked(crc32c(data)).to_bytes(4, "little")
+
+
+def literal_block(data):
+    """A raw block of one literal, whose size fits two bytes."""
+    return varint(len(data)) + bytes([61 << 2]) + (len(data) - 1).to_bytes(2, "little") + data
+
+
+def boundaries():
+    """Streams at, just below and just above each limit, and messages of several full frames."""
+    data = bytes(i * 7 % 251 for i in range(1 << 16)) * 3
+    for size in (65535, 65536, 65537):
+        # A literal has at most 65,536 bytes here, so the longer block takes two.
+        block = varint(size) + literal_block(data[:65535])[3:] + bytes([(size - 65535 - 1) << 2]) + \
+            data[65535:size] if size > 65535 else literal_block(data[:size])
+        for frames in (frame(1, checked(data[:size]) + data[:size]), frame(0, checked(data[:size]) + block)):
+            yield 1 << 20, varint(size) + MAGIC + frames
+            # The same as the first of two frames.
+            yield 1 << 20, varint(size + 1) + MAGIC + frames + frame(1, checked(b"x") + b"x") + b"next"
+    for body in (76489, 76490, 76491):
+        header = bytes([0x80]) + body.to_bytes(3, "little")
+        end = frame(1, checked(b"x" * 64) + b"x" * 64)
+        size = 500_000
+        # Cut behind the header the stream is refused or waits; whole, the frame is skipped.
+        yield 1 << 20, varint(size) + MAGIC + header
+        yield 1 << 20, varint(size) + MAGIC + header + bytes(body) + end
+    for size in (0, 5, 6, 600, 65536):
+        for over in (-1, 0, 1):
+            last = frame(1, checked(data[:size]) + data[:size]) if size else b""
+            room = size + size // 6 + 1024 - 10 - len(last) + over
+            skipped = b""
+            while room > 0:
+                piece = min(room, 70_000)
+                skipped += frame(0xfe, bytes(piece - 4))
+                room -= piece
+            if size:
+                yield size, varint(size) + MAGIC + skipped + last + b"next"
+            else:
+                # The empty message ends with its identifier, whatever follows.
+                yield size, varint(size) + MAGIC + skipped
+    for size in (65536 * 2, 65536 * 2 + 1, 65536 * 3):
+        frames = b"".join(frame(1, checked(data[at:min(at + 65536, size)]) + data[at:min(at + 65536, size)])
+                          for at in range(0, size, 65536))
+        yield size, varint(size) + MAGIC + frames + b"next"
+        yield size - 1, varint(size) + MAGIC + frames

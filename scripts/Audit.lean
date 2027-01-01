@@ -182,20 +182,39 @@ def LimitsContract (receive : Receiver) : Prop :=
     receive cap stream = .waiting s need output pending →
       Receive.Valid s need ∧ pending.length < need ∧ output.length ≤ s.declared
 
+/-- Whatever room each call of the step is given, and however often one is repeated for want of room,
+the calls end as `receive` does. -/
+def CallsContract (receive : Receiver) : Prop :=
+  ∀ cap, cap < 2 ^ 63 → ∀ (stream : List UInt8) (outcome : Receive.Outcome),
+    Receive.Calls (Receive.start cap) 1 [] stream outcome ↔ receive cap stream = outcome
+
+/-- What one call of the step says and keeps, from a valid state and its unit of input. -/
+def StepContract (step : Receive.State → List UInt8 → Nat → Receive.Reply) : Prop :=
+  ∀ (s : Receive.State) (input : List UInt8) (capacity : Nat), Receive.Valid s input.length →
+    match step s input capacity with
+    | .input s' need bytes =>
+      Receive.Valid s' need ∧ s'.cap = s.cap ∧ s'.produced = s.produced + bytes.length
+    | .room need => capacity < need ∧ s.produced < need ∧ need ≤ s.declared ∧
+        ∀ more, need ≤ more → ∀ n, step s input more ≠ .room n
+    | .done _ bytes => s.produced + bytes.length = s.declared ∧ s.declared ≤ s.cap
+    | .rejected => True
+
 structure CertifiedReceiver where
   receive : Receiver
   done : DoneContract receive
   waiting : WaitingContract receive
   rejected : RejectedContract receive
   limits : LimitsContract receive
+  calls : CallsContract receive
+  step : StepContract Receive.step
 
 def certifiedReceiver : CertifiedReceiver :=
   ⟨Receive.receive, Receive.receive_done, Receive.receive_waiting, Receive.receive_rejected,
-    Receive.receive_limits⟩
+    Receive.receive_limits, Receive.receive_calls, Receive.receive_step⟩
 
 def receiveTheorems : List Lean.Name :=
   [``Receive.receive_done, ``Receive.receive_waiting, ``Receive.receive_rejected,
-   ``Receive.receive_limits]
+   ``Receive.receive_limits, ``Receive.receive_calls, ``Receive.receive_step]
 
 end SnappyAsm.Audit
 

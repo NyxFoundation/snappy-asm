@@ -212,20 +212,42 @@ dependency but `futures`. Compression, gossip and Waggle are not touched.
 | `receive_waiting` | While a run waits, the bytes it still asks for belong to every message that starts like the stream, so the next message is never touched |
 | `receive_rejected` | What is refused neither starts a message nor has one at its start |
 | `receive_limits` | While a run waits, its unit is incomplete and at most 76,490 bytes long, and the output is no longer than declared. A unit is never empty, so every step makes progress |
+| `receive_calls` | Whatever room the caller gives each step, and however often it repeats one for want of room, the outcome is that of `receive` |
+| `receive_step` | One call from a valid state: it stays valid, the output grows by exactly the new bytes, a message ends complete, and the room asked for is more than was given, no more than the message, and enough |
 
-`Limits.lean` also proves what the program and the adapter rely on for one step: a valid state leads
-to a valid state, the room asked for is more than was given and no more than the message, and with
-that room the step does what it would have done with room for the whole message.
+`receive` runs the step with room for the whole message. The caller does not: it makes room as frames
+arrive. `receive_calls` says that this makes no difference, and `receive_step` is what the program
+will have to refine.
 
-The length accepts leading zeros, as Verity's reader does. `limit` counts every byte of every frame,
-also of frames that are skipped.
+### Differences from other rules
 
-The audit states the four contracts again in its own words, applies them to a constructed message
+| Point | Here | Elsewhere |
+| --- | --- | --- |
+| All frames together | At most `n + n/6 + 1024` bytes, as in leanSpec and Verity | consensus-specs: a reader must not read more than `32 + n + n/6`. What a normal writer sends is within both; the difference takes frames that are skipped |
+| A skipped frame | At most 76,490 bytes, as `snap` | The framing format allows 16 MiB |
+| A message of length 0 | Its stream identifier is required, as in leanSpec and Verity | `snap` in Rust and `snappy` in Go write nothing for empty data, so a peer that uses them as they are sends the length alone. This reader then waits, or refuses what follows |
+| Leading zeros in the length | Accepted, as in Verity | consensus-specs recommends the shortest form to writers |
+| Bytes after a request | Left in the stream | consensus-specs calls such a request invalid. That is for the caller to check |
+
+The rule for length 0 stays as it is, so that adopting this reader changes nothing in Verity. The crate
+will read the length first and let the caller look at it before the frames, so the rule can change
+there without a new proof.
+
+### What checks it
+
+The audit states the six contracts again in its own words, applies them to a constructed message
 in a compressed and an uncompressed frame, and rejects them when they are deleted or weakened. The
-constructed message fails to be one when the grammar is made empty. The contract lock covers the grammar: a message that may go on after it is complete, a checksum that
-says nothing, and a grammar without any message are all noticed. `receive_check.py` compares the
-executable specification with a reader written from the framing rules on 4,728 streams: whole, cut,
-changed, followed by another message, and over the cap.
+constructed message fails to be one when the grammar is made empty. The contract lock covers the grammar:
+a message that may go on after it is complete, a checksum that says nothing, a caller that never has
+too little room, and a grammar without any message are all noticed.
+
+The limits are the same constants in the grammar and in the step, so no proof notices a wrong value.
+`receive_check.py` does. It compares the executable specification with a reader written from the
+framing rules on 4,728 short streams (whole, cut, changed, followed by another message, over the cap)
+and on 39 at the limits: frames of 65,535 to 65,537 bytes, bodies of 76,489 to 76,491, all frames
+together one below, at and one above their limit, and messages of several full frames. Each limit
+moved by one, up or down, fails the comparison. 74 more streams come from `snap`'s frame writer, with
+the answers of Verity's reader.
 
 ## What is left
 
