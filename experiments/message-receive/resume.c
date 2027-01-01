@@ -40,6 +40,12 @@ extern uint32_t prototype_clmul_copy(uint8_t *, const uint8_t *, size_t);
 /* The proved entries, through their context. */
 extern uint64_t nyx_snappy_v1_masked_crc32c_clmul(uint64_t *);
 extern uint64_t nyx_snappy_v1_copy_crc32c_clmul(uint64_t *);
+#ifdef TAIL_CRC
+extern uint64_t tail_masked_crc32c_clmul(uint64_t *);
+extern uint64_t tail_copy_crc32c_clmul(uint64_t *);
+#define nyx_snappy_v1_masked_crc32c_clmul tail_masked_crc32c_clmul
+#define nyx_snappy_v1_copy_crc32c_clmul tail_copy_crc32c_clmul
+#endif
 static uint32_t checksum(uint64_t *context, uint8_t *out, const uint8_t *p, size_t n) {
     context[10] = (uintptr_t)p;
     context[11] = n;

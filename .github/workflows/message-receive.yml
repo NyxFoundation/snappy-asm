@@ -8,7 +8,7 @@ on:
         default: ''
       candidates:
         description: Names from bench.rs
-        default: resumable-fast-decode,sliced
+        default: sliced,sliced-tail-crc
       input:
         description: cold, or warm to read each message into the cache before its clock starts
         default: cold

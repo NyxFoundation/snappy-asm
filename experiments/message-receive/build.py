@@ -67,6 +67,11 @@ def compile_objects(directory):
     subprocess.run([*flags, '-DSTEP=short_tail_receive_step', '-DDECODER=prototype_fast_decode', '-c', str(HERE / 'resume.c'), '-o', str(proved[-1])], check=True)
     proved.append(directory / 'fold-only-step.o')
     subprocess.run([*flags, '-DFOLD_ONLY', '-DSTEP=fold_only_receive_step', '-DDECODER=prototype_fast_decode', '-c', str(HERE / 'resume.c'), '-o', str(proved[-1])], check=True)
+    proved.append(directory / 'tail-crc-step.o')
+    subprocess.run([*flags, '-DPROVED_CRC', '-DTAIL_CRC', '-DSTEP=tail_crc_receive_step', '-DDECODER=prototype_fast_decode', '-c', str(HERE / 'resume.c'), '-o', str(proved[-1])], check=True)
+    for name in ('crc-masked', 'crc-copy'):
+        proved.append(directory / (name + '.o'))
+        subprocess.run(['gcc', '-c', str(HERE / (name + '.s')), '-o', str(proved[-1])], check=True)
     for size in (2048, 4096, 8192):
         proved.append(directory / f'pieces-{size}-step.o')
         subprocess.run([*flags, '-DFOLD_ONLY', f'-DPIECE={size}', f'-DSTEP=pieces_{size}_receive_step', '-DDECODER=prototype_fast_decode', '-c', str(HERE / 'resume.c'), '-o', str(proved[-1])], check=True)
