@@ -13,7 +13,9 @@ Two further CRC entries use PCLMULQDQ and no table, one of them while copying; R
 through `Clmul::detect()`, which checks the CPU.
 See the [frame primitives contract](docs/design/frame-primitives.md), the
 [folding contract](docs/design/crc-folding.md) and the
-[raw-block contract](docs/design/block-decompression.md).
+[raw-block contract](docs/design/block-decompression.md). Receiving one length-prefixed,
+framed message step by step is [specified and proved as a function](docs/design/receive-step.md);
+its program is not there yet.
 
 The root Cargo package is `snappy-asm`. Consumers use a Cargo git dependency
 with an exact `rev` and call `snappy_asm::{block_length, decompress_block,
@@ -67,6 +69,7 @@ python3 tests/x86-64/check_table_image.py --cc clang
 cargo build --locked --release --manifest-path tests/oracle/Cargo.toml
 python3 tests/x86-64/check.py --cc gcc
 python3 tests/x86-64/check.py --cc clang
+python3 tests/x86-64/receive_check.py
 python3 tests/x86-64/build_google.py /tmp/snappy-google-reference
 python3 tests/x86-64/block_check.py --cc gcc --google-library /tmp/snappy-google-reference/build/libsnappy.so --google-source /tmp/snappy-google-reference/source
 python3 tests/x86-64/block_check.py --cc clang --google-library /tmp/snappy-google-reference/build/libsnappy.so --google-source /tmp/snappy-google-reference/source

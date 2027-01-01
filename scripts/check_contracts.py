@@ -8,14 +8,19 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+X64, SPEC = "asm/x86-64/SnappyAsm/X64", "lean/SnappyAsm/Spec"
 CONTRACTS = (
-    ("Frame/U24/Read", "readU24_spec"),
-    ("Frame/U24/Correctness", "writeU24_spec"),
-    ("Frame/Crc/Correctness", "maskedCrc32c_spec"),
-    ("Frame/CrcFold/Correctness", "maskedCrc32c_spec"),
-    ("Frame/CrcFold/Correctness", "copyCrc32c_spec"),
-    ("Block/Length/Correctness", "blockLength_spec"),
-    ("Block/Correctness", "decompressBlock_spec"),
+    (X64, "Frame/U24/Read", "readU24_spec"),
+    (X64, "Frame/U24/Correctness", "writeU24_spec"),
+    (X64, "Frame/Crc/Correctness", "maskedCrc32c_spec"),
+    (X64, "Frame/CrcFold/Correctness", "maskedCrc32c_spec"),
+    (X64, "Frame/CrcFold/Correctness", "copyCrc32c_spec"),
+    (X64, "Block/Length/Correctness", "blockLength_spec"),
+    (X64, "Block/Correctness", "decompressBlock_spec"),
+    (SPEC, "Receive/Contract", "receive_done"),
+    (SPEC, "Receive/Contract", "receive_waiting"),
+    (SPEC, "Receive/Contract", "receive_rejected"),
+    (SPEC, "Receive/Contract", "receive_limits"),
 )
 
 
@@ -59,13 +64,13 @@ def mutate_theorem(source, theorem, mutation):
     return prefix + source[start + end.start():]
 
 
-def reject_mutant(root, audit, module, theorem, mutation, lean, environment):
+def reject_mutant(root, audit, base, module, theorem, mutation, lean, environment):
     with tempfile.TemporaryDirectory(prefix="snappy-contract-") as directory:
         temporary = Path(directory)
         library = overlay_cache(root, temporary, module)
         path = temporary / "src" / module
         path.parent.mkdir(parents=True)
-        source = (root / "asm/x86-64" / module).read_text()
+        source = (root / base / module).read_text()
         path.write_text(mutate_theorem(source, theorem, mutation))
         env = dict(environment, LEAN_PATH=str(library) + os.pathsep + environment["LEAN_PATH"])
         compiled = library / module.with_suffix(".olean")
@@ -85,10 +90,11 @@ def reject_mutant(root, audit, module, theorem, mutation, lean, environment):
 
 def check_contracts():
     lean, environment = lean_environment(ROOT)
-    for name, theorem in CONTRACTS:
-        module = Path("SnappyAsm/X64") / f"{name}.lean"
+    for directory, name, theorem in CONTRACTS:
+        base = "lean" if directory == SPEC else "asm/x86-64"
+        module = (Path(directory) / f"{name}.lean").relative_to(base)
         for mutation in ("deleted", "weakened"):
-            reject_mutant(ROOT, ROOT / "scripts/Audit.lean", module, theorem,
+            reject_mutant(ROOT, ROOT / "scripts/Audit.lean", base, module, theorem,
                           mutation, lean, environment)
 
 

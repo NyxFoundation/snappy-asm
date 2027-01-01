@@ -60,6 +60,8 @@ jobs:
         run: python3 tests/x86-64/check.py --cc clang
       - name: Compare CRC throughput with pinned snap software tables
         run: python3 tests/x86-64/benchmark.py --cc gcc
+      - name: Compare the receive specification with a reader written from the framing rules
+        run: python3 tests/x86-64/receive_check.py
       - name: Build pinned Google Snappy reference
         run: python3 tests/x86-64/build_google.py "$RUNNER_TEMP/google-snappy"
       - name: GCC raw-block differential, memory and ABI checks

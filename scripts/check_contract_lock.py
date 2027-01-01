@@ -60,6 +60,20 @@ WEAKER = [
 """, """    simp only [writable, ok, ↓reduceIte]
 """)]),
 ]
+# The same for the contracts about the receive step as a function.
+WEAKER_SPEC = [
+    # A message that may go on after it is complete.
+    ("receive", SPEC + "Receive/Message.lean", "SnappyAsm.Spec.Receive.Message",
+     [("((frames.take k).map (·.2)).flatten.length < data.length",
+       "((frames.take k).map (·.2)).flatten.length ≤ data.length")]),
+    # A frame whose checksum says nothing.
+    ("receive", SPEC + "Receive/Message.lean", "SnappyAsm.Spec.Receive.checked",
+     [("    Block.littleEndian (body.take 4) = (maskedCrc32c data).toNat",
+       "    (maskedCrc32c data).toNat = (maskedCrc32c data).toNat")]),
+    # No message at all, which every refusal satisfies.
+    ("receive", SPEC + "Receive/Message.lean", "SnappyAsm.Spec.Receive.Length.mk",
+     [("  word : n < 2 ^ 64", "  word : False ∧ n < 2 ^ 64")]),
+]
 
 
 def inventory(lean, environment, weaken=False):
@@ -122,7 +136,7 @@ def check_sources(lean, environment, locked):
     whether or not the rest of the audit notices."""
     entries = subprocess.check_output([str(ROOT / ".lake/build/bin/emit"), "--list"], text=True).split()
     assert [entry for entry, *_ in WEAKER] == entries, "a public entry has no weakened definition"
-    for entry, path, name, replacements in WEAKER:
+    for entry, path, name, replacements in WEAKER + WEAKER_SPEC:
         root = "lean" if path.startswith("lean/") else "asm/x86-64"
         module = Path(path).relative_to(root)
         source = (ROOT / path).read_text()
@@ -163,7 +177,7 @@ def main():
     assert not found and locked == render(items), (
         f"Definitions under the public contracts changed: {sorted(found)}. If this is meant, run "
         "scripts/check_contract_lock.py --write and let the difference of the lock be reviewed.")
-    print(f"{len(items)} declarations under {len(WEAKER)} contracts match the lock")
+    print(f"{len(items)} declarations under {len(WEAKER) + 1} contracts match the lock")
     check_every_definition(items, changes, locked)
     check_sources(lean, environment, locked)
 

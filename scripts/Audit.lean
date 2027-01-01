@@ -2,6 +2,7 @@ import SnappyAsm
 import SnappyAsm.X64
 import SnappyAsm.X64.Frame.Concrete
 import SnappyAsm.X64.Frame.CrcFold.Concrete
+import SnappyAsm.Spec.Receive.Example
 import Lean.Util.CollectAxioms
 
 open Kraken (WellFormedLayout)
@@ -148,6 +149,54 @@ def finalTheorems : List Lean.Name :=
 
 example : finalTheorems.length = certifiedEntrypoints.length := rfl
 
+/-! ### The receive step as a function
+
+Running the step over a stream finds exactly the messages that the grammar `Receive.Message`
+describes. The contracts are about any way to receive, and name the one that is certified. -/
+
+abbrev Receiver := Nat → List UInt8 → Receive.Outcome
+
+/-- It ends with `data` and `rest` if and only if the stream is a message and then `rest`. -/
+def DoneContract (receive : Receiver) : Prop :=
+  ∀ cap, cap < 2 ^ 64 → ∀ stream data rest : List UInt8,
+    receive cap stream = .done data rest ↔
+      ∃ wire, stream = wire ++ rest ∧ Receive.Message cap data wire
+
+/-- While it waits, the bytes it lacks belong to every message that starts like the stream. -/
+def WaitingContract (receive : Receiver) : Prop :=
+  ∀ cap, cap < 2 ^ 64 → ∀ (stream output pending : List UInt8) (s : Receive.State) (need : Nat),
+    receive cap stream = .waiting s need output pending →
+    ∀ data more : List UInt8, Receive.Message cap data (stream ++ more) →
+      need ≤ pending.length + more.length
+
+/-- What it refuses neither starts a message nor has one at its start. -/
+def RejectedContract (receive : Receiver) : Prop :=
+  ∀ cap, cap < 2 ^ 64 → ∀ stream : List UInt8, receive cap stream = .rejected →
+    ∀ data wire more rest : List UInt8, stream ++ more = wire ++ rest →
+      ¬ Receive.Message cap data wire
+
+/-- While it waits, a unit is incomplete, is no longer than a frame body, and the output is within
+the message. -/
+def LimitsContract (receive : Receiver) : Prop :=
+  ∀ cap, cap < 2 ^ 63 → ∀ (stream output pending : List UInt8) (s : Receive.State) (need : Nat),
+    receive cap stream = .waiting s need output pending →
+      Receive.Valid s need ∧ pending.length < need ∧ output.length ≤ s.declared
+
+structure CertifiedReceiver where
+  receive : Receiver
+  done : DoneContract receive
+  waiting : WaitingContract receive
+  rejected : RejectedContract receive
+  limits : LimitsContract receive
+
+def certifiedReceiver : CertifiedReceiver :=
+  ⟨Receive.receive, Receive.receive_done, Receive.receive_waiting, Receive.receive_rejected,
+    Receive.receive_limits⟩
+
+def receiveTheorems : List Lean.Name :=
+  [``Receive.receive_done, ``Receive.receive_waiting, ``Receive.receive_rejected,
+   ``Receive.receive_limits]
+
 end SnappyAsm.Audit
 
 -- Apply each actual final theorem to a fully constructed call and concrete layout.
@@ -229,6 +278,13 @@ example : Eventually (step1 blockExe)
   rw [show (qwordAt blockContext 13).toNat = 208 by decide, block_result.1]
   rfl
 end
+
+-- A message in a compressed and an uncompressed frame is received through the theorem, with the
+-- byte after it left. One byte less in the cap refuses it.
+example : Receive.receive 15 (Receive.Example.wire ++ [0x51]) = .done Receive.Example.text [0x51] :=
+  Receive.Example.received [0x51]
+example (data rest : List UInt8) : Receive.receive 14 Receive.Example.wire ≠ .done data rest :=
+  Receive.Example.refused data rest
 
 open Lean in
 run_cmd do
@@ -398,7 +454,7 @@ run_cmd do
   let owned (name : Name) : Bool := match env.getModuleIdxFor? name with
     | some index => (`SnappyAsm).isPrefixOf env.header.moduleNames[index.toNat]!
     | none => true
-  let roots := ``certifiedEntrypoints :: finalTheorems
+  let roots := ``certifiedEntrypoints :: ``certifiedReceiver :: finalTheorems ++ receiveTheorems
   let (items, names) := collect find owned roots
   for name in names do
     let some info := find name | throwError "Unknown constant {name}"
