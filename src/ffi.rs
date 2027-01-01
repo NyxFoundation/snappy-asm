@@ -27,7 +27,7 @@ fn input_call(bytes: &[u8], entry: unsafe extern "C" fn(*mut Context) -> u64) ->
     // SAFETY: All callers select a read-only leaf for this readable slice. The
     // fixed u24 caller supplies exactly three bytes. The local aligned context
     // and live return address are disjoint from the input. No pointer is retained.
-    // CRC's private read-only table is disjoint from Rust allocations and stacks;
+    // The table entry's private read-only table is disjoint from Rust allocations and stacks;
     // its exact bytes and RIP-relative link address are checked by producer and
     // consumer CI. The leaves preserve input, caller memory and SysV state.
     let status = unsafe { entry(&mut context) };

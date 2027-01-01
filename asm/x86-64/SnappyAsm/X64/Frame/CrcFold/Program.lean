@@ -12,14 +12,24 @@ open Crc (r32)
 
 Eight 16-byte lanes in XMM0-XMM7 each hold a polynomial. A step moves a lane 128 bytes forward by
 multiplying its two quadwords by constants (XMM8) and adds the next input. The lanes are then
-folded into one, that one is reduced to the 32-bit register of the table program, and the table
-program finishes the last bytes, at most 127. With `copy` the same loads also go to an output.
+folded into one, which goes on alone over the remaining whole lanes and is reduced to the 32-bit
+register. The last 0-15 bytes are one quadword and one shorter piece, each reduced like the lane
+before them. There is no table. With `copy` the same loads also go to an output.
 
 The program uses PCLMULQDQ; the caller must have checked the CPU for it. -/
 
 def symbol : Bool → String
   | false => "nyx_snappy_v1_masked_crc32c_clmul"
   | true => "nyx_snappy_v1_copy_crc32c_clmul"
+
+/-- Labels differ between the two programs, so that both fit into one larger program. -/
+def label (copy : Bool) (name : String) : String :=
+  (if copy then ".Lsnappy_copy_" else ".Lsnappy_fold_") ++ name
+
+abbrev mark (copy : Bool) (name : String) : Directive := .label (label copy name)
+abbrev jump (copy : Bool) (name : String) : Directive :=
+  ins (.jmp (.rel (.sub (.label (label copy name)) .after_current_instruction)))
+abbrev branch (copy : Bool) (cc : CondCode) (name : String) : Directive := ins (.jcc cc (label copy name))
 
 abbrev sse (op : AvxOperation .W128) : Directive := .instr (.avx .W64 .W128 op)
 abbrev xmm (r : RegMm) : AvxRegOrMem .W128 := .avx (.xmm r)
@@ -49,10 +59,14 @@ def startLane (copy : Bool) (lane : Nat) : Program :=
 def stepLane (copy : Bool) (lane : Nat) : Program :=
   foldCode (laneReg lane) ++ nextCode copy lane ++ [sse (.pxor (xmm (laneReg lane)) (xmm .mm9))]
 
+/-- The pointers go `n` bytes forward, and the count of what is left goes down. -/
+def skip (copy : Bool) (n : Int64) : Program :=
+  ins (.add (.reg .rsi) (.imm (.int64 n))) ::
+  (if copy then [ins (.add (.reg .rdx) (.imm (.int64 n)))] else []) ++
+  [ins (.sub (.reg .r11) (.imm (.int64 n)))]
+
 def advance (copy : Bool) : Program :=
-  [ins (.add (.reg .rsi) (.imm (.int64 128)))] ++
-  (if copy then [ins (.add (.reg .rdx) (.imm (.int64 128)))] else []) ++
-  [ins (.sub (.reg .r11) (.imm (.int64 128))), ins (.cmp (.reg .r11) (.imm (.int64 128)))]
+  skip copy 128 ++ [ins (.cmp (.reg .r11) (.imm (.int64 128)))]
 
 def joinLane (lane : Nat) : Program :=
   foldCode .mm0 ++ [sse (.pxor (xmm .mm0) (xmm (laneReg lane)))]
@@ -75,44 +89,84 @@ def reduceCode : Program :=
    sse (.movFromAvx .W64 (.reg .rax) (.xmm .mm9)),
    ins (.xor (.reg .r10) (.reg .rax)), ins (.shr (.reg .r10) (.imm8 (.int64 32)))]
 
-/-- Copies the last R11 bytes, at most 127, through R9 and RCX; RSI and R11 stay. -/
-def copyTail : Program :=
-  [ins (.mov (.reg .r9) (.reg .rsi)), ins (.mov (.reg .rcx) (.reg .r11)),
-   .label ".Lsnappy_copy_vectors",
-   ins (.cmp (.reg .rcx) (.imm (.int64 16))), ins (.jcc .c ".Lsnappy_copy_bytes"),
-   sse (.movdqu (xmm .mm9) (.mem (at_ .r9 0))), sse (.movdqu (.mem (at_ .rdx 0)) (xmm .mm9)),
-   ins (.add (.reg .r9) (.imm (.int64 16))), ins (.add (.reg .rdx) (.imm (.int64 16))),
-   ins (.sub (.reg .rcx) (.imm (.int64 16))),
-   ins (.jmp (.rel (.sub (.label ".Lsnappy_copy_vectors") .after_current_instruction))),
-   .label ".Lsnappy_copy_bytes",
-   ins (.test (.reg .rcx) (.reg .rcx)), ins (.jcc .z ".Lsnappy_copy_done"),
-   ins (.movzx (w' := .W8) (.reg .rax) (.mem (at_ .r9 0))),
-   .instr (.regular .W64 .W8 (.mov (.mem (at_ .rdx 0)) (.reg .al))),
-   ins (.inc (.reg .r9)), ins (.inc (.reg .rdx)), ins (.dec (.reg .rcx)),
-   ins (.jmp (.rel (.sub (.label ".Lsnappy_copy_bytes") .after_current_instruction))),
-   .label ".Lsnappy_copy_done"]
+/-- R10 := the table register after the quadword in `r`: a lane whose first half is zero. -/
+def quadCode (r : Reg64) : Program :=
+  [sse (.movToAvx .W64 (.xmm .mm9) (.reg (.low r .W64))), sse (.pxor (xmm .mm0) (xmm .mm0)),
+   sse (.punpckl .W64 (xmm .mm0) (xmm .mm9))] ++ reduceCode
+
+/-- The register joins the first lane. -/
+def seedCode : Program :=
+  [sse (.movToAvx .W64 (.xmm .mm9) (.reg .r10)), sse (.pxor (xmm .mm0) (xmm .mm9))]
+
+/-- Whole lanes after the first, one at a time, and then the reduction. -/
+def singleCode (copy : Bool) : Program :=
+  [mark copy "single",
+   ins (.cmp (.reg .r11) (.imm (.int64 16))), branch copy .c "reduce"] ++
+  stepLane copy 0 ++ skip copy 16 ++
+  [jump copy "single",
+   mark copy "reduce"] ++ reduceCode
+
+def storeWord (copy : Bool) (d : Int64) (r : Reg64) : Program :=
+  if copy then [ins (.mov (.mem (at_ .rdx d)) (.reg (.low r .W64)))] else []
+
+/-- A quadword, if that much is left. -/
+def wordCode (copy : Bool) : Program :=
+  [mark copy "word",
+   ins (.cmp (.reg .r11) (.imm (.int64 8))), branch copy .c "part",
+   ins (.mov (.reg .rax) (.mem (at_ .rsi 0)))] ++ storeWord copy 0 .rax ++
+  [ins (.xor (.reg .r10) (.reg .rax))] ++ quadCode .r10 ++ skip copy 8
+
+/-- The last 1-7 bytes come in R9, from the last quadword of the input or, when the input is
+shorter than that, one by one from its end. RCX holds the bits of a quadword they leave free, and
+R8 what the register keeps of itself. -/
+def partCode (copy : Bool) : Program :=
+  [mark copy "part",
+   ins (.test (.reg .r11) (.reg .r11)), branch copy .z "finish",
+   ins (.mov (.reg .rcx) (.reg .r11)), ins (.shl (.reg .rcx) (.imm8 (.int64 3))),
+   ins (.mov (.reg .r8) (.reg .r10)), ins (.shr (.reg .r8) .cl), ins (.neg (.reg .rcx)),
+   ins (.add (.reg .rsi) (.reg .r11))] ++
+  (if copy then [ins (.add (.reg .rdx) (.reg .r11))] else []) ++
+  [ins (.cmp (.mem (at_ .rdi 88)) (.imm (.int64 8))), branch copy .c "bytes",
+   ins (.mov (.reg .r9) (.mem (at_ .rsi (-8))))] ++ storeWord copy (-8) .r9 ++
+  [ins (.shr (.reg .r9) .cl),
+   jump copy "last",
+   mark copy "bytes", ins (.mov (.reg .r9) (.imm (.int64 0))),
+   mark copy "byte", ins (.shl (.reg .r9) (.imm8 (.int64 8))),
+   ins (.dec (.reg .rsi)), ins (.movzx (w' := .W8) (.reg .rax) (.mem (at_ .rsi 0)))] ++
+  (if copy then [ins (.dec (.reg .rdx)),
+    .instr (.regular .W64 .W8 (.mov (.mem (at_ .rdx 0)) (.reg .al)))] else []) ++
+  [ins (.or (.reg .r9) (.reg .rax)), ins (.dec (.reg .r11)), branch copy .nz "byte",
+   mark copy "last",
+   ins (.xor (.reg .r9) (.reg .r10)), ins (.shl (.reg .r9) .cl)] ++ quadCode .r9 ++
+  [ins (.xor (.reg .r10) (.reg .r8))]
 
 def head (copy : Bool) : Program :=
   [.label (symbol copy),
    ins (.mov (.reg .rsi) (.mem (at_ .rdi 80))), ins (.mov (.reg .r11) (.mem (at_ .rdi 88)))] ++
   (if copy then [ins (.mov (.reg .rdx) (.mem (at_ .rdi 96)))] else []) ++
   [ins (.mov (.reg .r10) (.imm (.int64 0xffffffff))),
-   ins (.cmp (.reg .r11) (.imm (.int64 128))), ins (.jcc .c ".Lsnappy_fold_done")]
+   ins (.cmp (.reg .r11) (.imm (.int64 128))), branch copy .c "short"]
 
 def lanes (f : Nat → Program) (from_ count : Nat) : Program :=
   ((List.range' from_ count).map f).flatten
 
-def foldProgram (copy : Bool) : Program :=
-  head copy ++ constants 0x6577b24500000000 0x7417153f00000000 ++ lanes (startLane copy) 0 8 ++
-  [sse (.movToAvx .W64 (.xmm .mm9) (.reg .r10)), sse (.pxor (xmm .mm0) (xmm .mm9))] ++
-  advance copy ++ [ins (.jcc .c ".Lsnappy_fold_join"), .label ".Lsnappy_fold"] ++
+/-- 128 bytes and more, until one lane is left. -/
+def wideCode (copy : Bool) : Program :=
+  constants 0x6577b24500000000 0x7417153f00000000 ++ lanes (startLane copy) 0 8 ++ seedCode ++
+  advance copy ++ [branch copy .c "join", mark copy "loop"] ++
   lanes (stepLane copy) 0 8 ++ advance copy ++
-  [ins (.jcc .nc ".Lsnappy_fold"), .label ".Lsnappy_fold_join"] ++
-  constants 0x3743f7bd00000000 0x3171d43000000000 ++ lanes joinLane 1 7 ++ reduceCode ++
-  [.label ".Lsnappy_fold_done"] ++ if copy then copyTail else []
+  [branch copy .nc "loop", mark copy "join"] ++
+  constants 0x3743f7bd00000000 0x3171d43000000000 ++ lanes joinLane 1 7 ++
+  [jump copy "single"]
 
-abbrev tablePart : Program := Crc.tableProgram
+/-- The first lane of 16 to 127 bytes. -/
+def shortCode (copy : Bool) : Program :=
+  [mark copy "short",
+   ins (.cmp (.reg .r11) (.imm (.int64 16))), branch copy .c "word"] ++
+  constants 0x3743f7bd00000000 0x3171d43000000000 ++ startLane copy 0 ++ seedCode ++ skip copy 16
 
-def program (copy : Bool) : Program := foldProgram copy ++ tablePart
+def program (copy : Bool) : Program :=
+  head copy ++ wideCode copy ++ shortCode copy ++ singleCode copy ++ wordCode copy ++
+  partCode copy ++ mark copy "finish" :: Crc.publishCode
 
 end SnappyAsm.X64.Frame.CrcFold

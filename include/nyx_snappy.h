@@ -24,9 +24,8 @@ uint64_t nyx_snappy_v1_write_u24_le(nyx_snappy_context *ctx);
  * A zero length allows a null input pointer. */
 uint64_t nyx_snappy_v1_masked_crc32c(nyx_snappy_context *ctx);
 /* The two entries below use PCLMULQDQ. Call them only after checking the CPU for it
- * (CPUID leaf 1, ECX bit 1). Without it they raise an invalid-opcode exception from 128
- * bytes on. Shorter inputs never reach the instruction and return normally, so a call
- * that works on a short input does not replace the check.
+ * (CPUID leaf 1, ECX bit 1). Without it they raise an invalid-opcode exception for
+ * every input that is not empty. They use no table.
  * Both are slower than a CRC with SSE4.2 on short inputs: docs/design/crc-folding.md.
  *
  * Same contract as nyx_snappy_v1_masked_crc32c. */
