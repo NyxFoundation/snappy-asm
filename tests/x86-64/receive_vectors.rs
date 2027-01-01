@@ -37,6 +37,10 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+fn periodic(size: usize) -> Vec<u8> {
+    (0..size).map(|i| (i % 48) as u8).collect()
+}
+
 fn main() {
     let mut seed = 0x5345_4544_u64;
     let mut random = move || {
@@ -53,12 +57,13 @@ fn main() {
         ));
     }
     for size in [1, 64, 500, 3000] {
-        messages.push((
-            format!("repeated {size}"),
-            (0..size).map(|i| (i % 48) as u8).collect(),
-        ));
+        messages.push((format!("repeated {size}"), periodic(size)));
     }
     messages.push(("text".into(), b"lean consensus ".repeat(40)));
+    // Two and three frames.
+    for size in [65_537, 131_073] {
+        messages.push((format!("frames {size}"), periodic(size)));
+    }
     let mut cases: Vec<(String, usize, Vec<u8>)> = Vec::new();
     for (name, data) in &messages {
         let wire = framed(data);
@@ -99,6 +104,11 @@ fn main() {
     println!("[");
     for (at, (name, cap, stream)) in cases.iter().enumerate() {
         let answer = match verity(*cap, stream) {
+            // Long data is given by its size: it is periodic.
+            Ok((data, left)) if data.len() > 4096 => {
+                assert!(data == periodic(data.len()));
+                format!("\"size\": {}, \"period\": 48, \"left\": {left}", data.len())
+            }
             Ok((data, left)) => format!("\"data\": \"{}\", \"left\": {left}", hex(&data)),
             Err(std::io::ErrorKind::UnexpectedEof) => "\"error\": \"more\"".into(),
             Err(_) => "\"error\": \"refused\"".into(),

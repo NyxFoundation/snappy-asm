@@ -3,7 +3,7 @@
 
 import argparse
 import ctypes
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
 from pathlib import Path
 import re
@@ -23,19 +23,30 @@ DIGITS = b"123456789"
 
 @dataclass(frozen=True)
 class Entry:
-    """A function whose object carries a table, and a call of it with nine output bytes."""
+    """A function whose object carries a table, and a call of it with nine output bytes.
+
+    The input, its size, the output and its capacity are in four words from `at` on."""
     source: Path
     register: str
     input: bytes
-    result: tuple
+    expect: dict
+    at: int = 10
+    preset: dict = field(default_factory=dict)
+    context: str = "nyx_snappy_context"
+    words: int = 32
 
 
+# The declared length, a literal tag and its nine bytes.
+BLOCK = bytes([9, 8 << 2]) + DIGITS
 SOURCES = {
     "nyx_snappy_v1_masked_crc32c": Entry(
-        ASM / "masked-crc32c.s", "%r8", DIGITS, (0, masked(0xE3069283), 9)),
-    # The declared length, a literal tag and its nine bytes.
+        ASM / "masked-crc32c.s", "%r8", DIGITS, {10: 0, 11: masked(0xE3069283), 12: 9}),
     "nyx_snappy_v1_decompress_block": Entry(
-        ASM / "decompress-block.s", "%r15", bytes([9, 8 << 2]) + DIGITS, (0, 9, 11)),
+        ASM / "decompress-block.s", "%r15", BLOCK, {10: 0, 11: 9, 12: 11}),
+    # The body of the one frame of a message of nine bytes, after its header.
+    "nyx_snappy_v1_receive_step": Entry(
+        ASM / "receive-step.s", "%r15", masked(0xE3069283).to_bytes(4, "little") + BLOCK, {4: 9},
+        at=8, preset={0: 2, 1: 9, 2: 9, 5: 29, 7: 15}, context="nyx_snappy_receive_context", words=44),
 }
 
 
@@ -68,8 +79,9 @@ class Elf:
             yield names[name:end].decode(), Symbol(value, size, index)
 
     def symbol(self, name):
+        """The function or table. The receive step holds other entries too, as labels without a size."""
         matches = [symbol for section in self.sections if section[1] == 2
-                   for key, symbol in self.symbols(section) if key == name]
+                   for key, symbol in self.symbols(section) if key == name and symbol.size]
         assert len(matches) == 1, (name, matches)
         return matches[0]
 
@@ -153,9 +165,11 @@ def shared_runtime(path, function, code, table, expected):
     assert ctypes.string_at(address, len(expected)) == expected
     entry = SOURCES[function]
     data = ctypes.create_string_buffer(entry.input)
-    context = (ctypes.c_uint64 * 32)()
-    context[10:14] = [ctypes.addressof(data), len(entry.input), ctypes.addressof(copied), 9]
-    assert call(context) == 0 and tuple(context[10:13]) == entry.result
+    context = (ctypes.c_uint64 * entry.words)()
+    for index, value in entry.preset.items():
+        context[index] = value
+    context[entry.at:entry.at + 4] = [ctypes.addressof(data), len(entry.input), ctypes.addressof(copied), 9]
+    assert call(context) == 0 and all(context[index] == value for index, value in entry.expect.items())
     child = os.fork()
     if child == 0:
         ctypes.c_ubyte.from_address(address).value ^= 1
@@ -176,20 +190,22 @@ def code_size(cc, function, directory):
 def pie_source(function, size, length):
     entry = SOURCES[function]
     data = ", ".join(map(str, entry.input))
+    preset = "\n".join(f"    context.words[{index}] = {value};" for index, value in entry.preset.items())
+    wrong = " || ".join(f"context.words[{index}] != {value}u" for index, value in entry.expect.items())
     return f'''#include "nyx_snappy.h"
 #include <stdio.h>
 int main(int argc, char **argv) {{
     (void)argv;
     const unsigned char *table = (const unsigned char *)(uintptr_t){function} + {size};
     static unsigned char copied[9];
-    nyx_snappy_context context = {{0}};
+    {entry.context} context = {{0}};
     static const unsigned char data[] = {{{data}}};
-    context.words[10] = (uintptr_t)data;
-    context.words[11] = sizeof data;
-    context.words[12] = (uintptr_t)copied;
-    context.words[13] = sizeof copied;
-    if ({function}(&context) != {entry.result[0]} || context.words[11] != {entry.result[1]}u ||
-        context.words[12] != {entry.result[2]}) return 2;
+{preset}
+    context.words[{entry.at}] = (uintptr_t)data;
+    context.words[{entry.at + 1}] = sizeof data;
+    context.words[{entry.at + 2}] = (uintptr_t)copied;
+    context.words[{entry.at + 3}] = sizeof copied;
+    if ({function}(&context) != 0 || {wrong}) return 2;
     if (argc > 1) ((volatile unsigned char *)(uintptr_t)table)[0] ^= 1;
     return fwrite(table, 1, {length}, stdout) == {length} ? 0 : 3;
 }}
@@ -198,6 +214,8 @@ int main(int argc, char **argv) {{
 
 def rust_source(function, size, length):
     entry = SOURCES[function]
+    preset = "\n".join(f"    context[{index}] = {value};" for index, value in entry.preset.items())
+    right = "\n".join(f"    assert_eq!(context[{index}], {value});" for index, value in entry.expect.items())
     return f'''use std::io::Write;
 unsafe extern "C" {{
     fn {function}(context: *mut u64) -> u64;
@@ -205,14 +223,15 @@ unsafe extern "C" {{
 fn main() {{
     let table = unsafe {{ ({function} as *const () as *const u8).add({size}) }};
     let mut copied = [0u8; 9];
-    let mut context = [0u64; 32];
+    let mut context = [0u64; {entry.words}];
     let data = {list(entry.input)}.map(|byte: u32| byte as u8);
-    context[10] = data.as_ptr() as u64;
-    context[11] = data.len() as u64;
-    context[12] = copied.as_mut_ptr() as u64;
-    context[13] = 9;
+{preset}
+    context[{entry.at}] = data.as_ptr() as u64;
+    context[{entry.at + 1}] = data.len() as u64;
+    context[{entry.at + 2}] = copied.as_mut_ptr() as u64;
+    context[{entry.at + 3}] = 9;
     assert_eq!(unsafe {{ {function}(context.as_mut_ptr()) }}, 0);
-    assert_eq!(context[10..13], {list(entry.result)});
+{right}
     if std::env::args().len() > 1 {{
         unsafe {{ std::ptr::write_volatile(table.cast_mut(), 1) }};
     }}

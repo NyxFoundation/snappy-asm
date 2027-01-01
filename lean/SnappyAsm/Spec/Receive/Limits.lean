@@ -352,6 +352,99 @@ theorem step_enough {s : State} {capacity : Nat} {input : List UInt8}
         exact same _ _ _ h
   · rfl
 
+/-- What a reply adds fits the room that was given. Once the length is known it does not change, and a
+message ends with a state that counts all of it. -/
+def RoomFits (s : State) (capacity : Nat) : Reply → Prop
+  | .input s' _ bytes => s.produced + bytes.length ≤ capacity ∧ (s.phase ≠ .length → s'.declared = s.declared)
+  | .done s' bytes => s.produced + bytes.length ≤ capacity ∧ s'.produced = s.declared
+  | _ => True
+
+theorem next_fits (s t : State) (bytes : List UInt8) (capacity : Nat) (declared : t.declared = s.declared)
+    (produced : t.produced = s.produced + bytes.length) (room : t.produced ≤ capacity) :
+    RoomFits s capacity (next t bytes) := by
+  unfold next
+  split
+  · exact ⟨by omega, by omega⟩
+  · exact ⟨by omega, fun _ => declared⟩
+
+theorem step_fits (s : State) (input : List UInt8) (capacity : Nat) (fits : s.produced ≤ capacity) :
+    RoomFits s capacity (step s input capacity) := by
+  unfold step
+  split
+  · rename_i phase
+    unfold lengthStep
+    dsimp only
+    split
+    · trivial
+    split
+    · exact ⟨by simpa using fits, fun h => absurd phase h⟩
+    split
+    · trivial
+    · exact ⟨by simpa using fits, fun h => absurd phase h⟩
+  · unfold headerStep
+    dsimp only
+    split
+    · trivial
+    split
+    · trivial
+    split
+    · trivial
+    split
+    · exact next_fits _ _ _ _ rfl (by simp) fits
+    · exact ⟨by simpa using fits, fun _ => rfl⟩
+  · rename_i input _ _ _
+    rcases bodyStep_cases s input capacity with r | r | ⟨count, r | ⟨new, length, -, room, r⟩⟩
+    · rw [r]; trivial
+    · rw [r]; exact next_fits _ _ _ _ rfl (by simp) fits
+    · rw [r.1]; trivial
+    · rw [r]; exact next_fits _ _ _ _ rfl (by simp [length]) (by dsimp only; omega)
+  · trivial
+
+theorem data_room {s : State} {crc count capacity n : Nat} {data : Option (List UInt8)}
+    (h : dataStep s crc count capacity data = .room n) : n ≤ s.produced + maxBlock := by
+  unfold dataStep at h
+  split at h
+  · cases h
+  split at h
+  · cases h; omega
+  split at h
+  · cases h
+  split at h
+  · exact absurd h next_room
+  · cases h
+
+/-- A step asks for room for one more frame at most, however much the message declares. -/
+theorem room_small {s : State} {input : List UInt8} {capacity n : Nat} (h : step s input capacity = .room n) :
+    n ≤ s.produced + maxBlock := by
+  unfold step at h
+  split at h
+  · unfold lengthStep at h; dsimp only at h; (repeat' split at h) <;> cases h
+  · unfold headerStep at h
+    dsimp only at h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    split at h
+    · exact absurd h next_room
+    · cases h
+  · unfold bodyStep at h
+    split at h
+    · split at h
+      · exact absurd h next_room
+      · cases h
+    split at h
+    · exact absurd h next_room
+    dsimp only at h
+    split at h
+    · exact data_room h
+    split at h
+    · cases h
+    · exact data_room h
+  · cases h
+
 /-- Wherever a run waits, the state is valid, and the output is what it counts. -/
 theorem run_valid (s s' : State) (need need' : Nat) (out out' stream pending : List UInt8)
     (valid : Valid s need) (size : s.produced = out.length)

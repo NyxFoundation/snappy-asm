@@ -5,6 +5,7 @@ public import SnappyAsm.X64.Frame.Crc.Program
 public import SnappyAsm.X64.Frame.CrcFold.Program
 public import SnappyAsm.X64.Block.Length.Program
 public import SnappyAsm.X64.Block.Program
+public import SnappyAsm.X64.Receive.Program
 
 @[expose] public section
 namespace SnappyAsm.X64.Exports
@@ -21,6 +22,7 @@ def entries : List Entry :=
    ("masked-crc32c-clmul", CrcFold.symbol false, CrcFold.program false),
    ("copy-crc32c-clmul", CrcFold.symbol true, CrcFold.program true),
    ("block-length", Block.Length.symbol, Block.Length.program),
-   ("decompress-block", Block.symbol, Block.program)]
+   ("decompress-block", Block.symbol, Block.program),
+   ("receive-step", Receive.symbol, Receive.program)]
 
 end SnappyAsm.X64.Exports

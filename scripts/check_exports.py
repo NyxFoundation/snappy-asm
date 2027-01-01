@@ -13,7 +13,7 @@ def check_exports():
     lean, environment = lean_environment(ROOT)
     module = Path("SnappyAsm/X64/Exports.lean")
     original = (ROOT / "asm/x86-64" / module).read_text()
-    marker = '   ("decompress-block", Block.symbol, Block.program)]'
+    marker = '   ("receive-step", Receive.symbol, Receive.program)]'
     assert original.count(marker) == 1
     changed = original.replace(marker, marker + ' ++ [("unproved", "unproved", [.label "unproved", SnappyAsm.X64.ins .ret])]')
     with tempfile.TemporaryDirectory(prefix="snappy-exports-") as directory:

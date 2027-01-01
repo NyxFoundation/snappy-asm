@@ -14,8 +14,8 @@ through `Clmul::detect()`, which checks the CPU.
 See the [frame primitives contract](docs/design/frame-primitives.md), the
 [folding contract](docs/design/crc-folding.md) and the
 [raw-block contract](docs/design/block-decompression.md). Receiving one length-prefixed,
-framed message step by step is [specified and proved as a function](docs/design/receive-step.md);
-its program is not there yet.
+framed message step by step has [its own contract](docs/design/receive-step.md). The Rust crate does
+not use that entry yet.
 
 The root Cargo package is `snappy-asm`. Consumers use a Cargo git dependency
 with an exact `rev` and call `snappy_asm::{block_length, decompress_block,

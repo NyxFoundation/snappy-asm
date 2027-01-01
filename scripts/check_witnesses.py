@@ -29,7 +29,8 @@ def reject_empty_call(lean, environment, temporary):
     result = run_lean(lean, environment, source, temporary / "src", library / module.with_suffix(".olean"))
     assert result.returncode == 0, result.stdout + result.stderr
     env = dict(environment, LEAN_PATH=str(library) + os.pathsep + environment["LEAN_PATH"])
-    for name in ("Frame/Concrete.lean", "Frame/CrcFold/Concrete.lean", "Block/Concrete.lean"):
+    for name in ("Frame/Concrete.lean", "Frame/CrcFold/Concrete.lean", "Block/Concrete.lean",
+                 "Receive/Concrete.lean"):
         witness = ROOT / "asm/x86-64/SnappyAsm/X64" / name
         result = run_lean(lean, env, witness, ROOT / "asm/x86-64")
         output = result.stdout + result.stderr
@@ -93,6 +94,7 @@ def check_witnesses():
                                  "Frame/CrcFold/Concrete.lean", "copyFrame", 682)
         reject_empty_output_frame(lean, environment, temporary,
                                  "Block/Concrete.lean", "blockFrame", 2734)
+        reject_empty_output_frame(lean, environment, temporary, "Receive/Concrete.lean", "frame", 6539)
     with tempfile.TemporaryDirectory(prefix="snappy-message-") as directory:
         reject_empty_message(lean, environment, Path(directory))
 

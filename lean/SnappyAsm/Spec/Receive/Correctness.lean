@@ -49,6 +49,17 @@ theorem waiting_dry (s s' : State) (need need' : Nat) (out out' stream pending :
       cases h
       exact e
 
+/-- The state after the length, before any frame. -/
+theorem length_first (cap : Nat) (hcap : cap < 2 ^ 64) (size : List UInt8) (n : Nat) (length : Length size n)
+    (fits : n ≤ cap) (more : List UInt8) :
+    ∃ s, s.phase = .header ∧ s.declared = n ∧ s.produced = 0 ∧ s.total = 0 ∧
+      receive cap (size ++ more) = run s 4 [] more := by
+  have value := length.value
+  obtain ⟨index, h⟩ := run_length size (start cap) [] more rfl
+    ⟨by simpa [start] using length.size, length.more, length.last⟩
+    (by simpa [start, value] using Nat.lt_of_le_of_lt fits hcap) (by simpa [start, value] using fits)
+  exact ⟨_, rfl, by simp [State.sized, start, value], rfl, rfl, h⟩
+
 theorem magic_bytes : Frame.bytes ⟨255, magic⟩ = [0xff, 6, 0, 0, 0x73, 0x4e, 0x61, 0x50, 0x70, 0x59] := by
   decide
 

@@ -48,6 +48,28 @@ uint64_t nyx_snappy_v1_block_length(nyx_snappy_context *ctx);
  * bytes before that length are unspecified after the completed ones: discard all output. */
 uint64_t nyx_snappy_v1_decompress_block(nyx_snappy_context *ctx);
 
+/* Receives one message, a u64 length and the Snappy frames that carry that many bytes, one
+ * unit of input at a time. docs/design/receive-step.md has the contract.
+ *
+ * State, kept from call to call. Start with phase 0, the cap (below 2^63), need 1 and zeros.
+ *   [0] phase, [1] cap, [2] declared length, [3] index of the length byte, [4] verified output,
+ *   [5] frame bytes so far, [6] kind of the frame, [7] need
+ * For each call: [8] input pointer, [9] its size, exactly the bytes needed,
+ *   [10] output pointer, [11] output capacity, at least [4].
+ * The rest is scratch space. The output is the same buffer, or a longer one that starts with the
+ * verified bytes. Input, output and context must be disjoint.
+ *
+ * Returns
+ *   0: the message is complete, and [4] is its length
+ *   1: call again with the next [7] bytes of input
+ *   2: call again with the same input once the output has room for [7] bytes in all
+ *   3: refused; discard the state and the output
+ * Output is written behind the verified bytes only and never read before it is written.
+ *
+ * Uses PCLMULQDQ for frames with data: check the CPU first, as above. */
+typedef struct { uint64_t words[44]; } nyx_snappy_receive_context;
+uint64_t nyx_snappy_v1_receive_step(nyx_snappy_receive_context *ctx);
+
 #ifdef __cplusplus
 }
 static_assert(sizeof(nyx_snappy_context) == 256, "context size");

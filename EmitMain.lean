@@ -23,6 +23,8 @@ structure Table where
 def tables : List (String × Table) :=
   [(Crc.symbol, ⟨Crc.tableSymbol, SnappyAsm.Spec.crcTableBytes, true⟩),
    (SnappyAsm.X64.Block.symbol,
+     ⟨SnappyAsm.X64.Block.tagSymbol, SnappyAsm.Spec.Block.tagTableBytes, false⟩),
+   (SnappyAsm.X64.Receive.symbol,
      ⟨SnappyAsm.X64.Block.tagSymbol, SnappyAsm.Spec.Block.tagTableBytes, false⟩)]
 
 def emitWithTable (name : String) (program : Kraken.X64.Program) (table : Table) : String :=

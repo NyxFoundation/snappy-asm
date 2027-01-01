@@ -17,11 +17,13 @@ CONTRACTS = (
     (X64, "Frame/CrcFold/Correctness", "copyCrc32c_spec"),
     (X64, "Block/Length/Correctness", "blockLength_spec"),
     (X64, "Block/Correctness", "decompressBlock_spec"),
+    (X64, "Receive/Correctness", "receiveStep_spec"),
     (SPEC, "Receive/Contract", "receive_done"),
     (SPEC, "Receive/Contract", "receive_waiting"),
     (SPEC, "Receive/Contract", "receive_rejected"),
     (SPEC, "Receive/Contract", "receive_limits"),
     (SPEC, "Receive/Contract", "receive_calls"),
+    (SPEC, "Receive/Contract", "receive_length"),
     (SPEC, "Receive/Contract", "receive_step"),
 )
 
