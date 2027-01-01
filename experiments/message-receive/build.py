@@ -116,7 +116,7 @@ def main():
     text = manifest.read_text()
     if 'snappy-asm' not in text:
         assert '[dev-dependencies]\n' in text
-        manifest.write_text(text.replace('[dev-dependencies]\n', '[dev-dependencies]\nsnappy-asm = { git = "https://github.com/NyxFoundation/snappy-asm", rev = "6a9f27fdba28b7d90b38bc1588c30b41fcb8d7d3" }\n', 1))
+        manifest.write_text(text.replace('[dev-dependencies]\n', '[dev-dependencies]\nsnappy-asm = { git = "https://github.com/NyxFoundation/snappy-asm", rev = "d335a5d04f55ac725b0c7c10d8a14b728422df33" }\n', 1))
         before = (verity / 'Cargo.lock').read_text().split('[[package]]')
         subprocess.run(['cargo', '+1.97.1', 'metadata', '--format-version', '1'], cwd=verity, check=True,
                        stdout=subprocess.DEVNULL)
