@@ -20,7 +20,7 @@ use crate::{Clmul, ffi, malformed};
 
 #[cfg(all(test, miri))]
 mod miri;
-#[cfg(miri)]
+#[cfg(all(test, miri))]
 #[allow(unsafe_code)]
 pub(crate) mod model;
 

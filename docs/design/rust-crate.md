@@ -17,7 +17,9 @@ Cargo.lock. The generated assembly under `asm/x86-64/generated` is the only
 assembly source: there is no Rust-specific copy, upstream download, or duplicate
 checksum manifest. Normal builds need Rust 1.97.1, a C assembler/compiler and
 the Linux GNU x86-64 target, but no Lean, Lake or Kraken installation. Unsupported
-targets fail in build.rs. Docker consumers on other architectures must select
+targets fail in build.rs, before `Clmul::detect` could say anything: a consumer that builds for others
+declares the dependency and its use for this target only, as [receive-step.md](receive-step.md) shows.
+Docker consumers on other architectures must select
 `--platform linux/amd64`.
 
 The library uses compatible dependency ranges (`futures = "0.3"`,

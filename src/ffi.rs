@@ -18,12 +18,12 @@ unsafe extern "C" {
     fn nyx_snappy_v1_copy_crc32c_clmul(context: *mut Context) -> u64;
     fn nyx_snappy_v1_block_length(context: *mut Context) -> u64;
     fn nyx_snappy_v1_decompress_block(context: *mut Context) -> u64;
-    #[cfg(not(miri))]
+    #[cfg(not(all(test, miri)))]
     fn nyx_snappy_v1_receive_step(context: *mut ReceiveContext) -> u64;
 }
 
 // Miri cannot run assembly. A model with the same contract takes its place there.
-#[cfg(miri)]
+#[cfg(all(test, miri))]
 use crate::receive::model::step as nyx_snappy_v1_receive_step;
 
 fn input_call(bytes: &[u8], entry: unsafe extern "C" fn(*mut Context) -> u64) -> NativeResult {
