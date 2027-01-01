@@ -233,6 +233,82 @@ fn should_hold_only_what_arrived_when_the_peer_stalls_anywhere() {
     }
 }
 
+/// Between two units nothing is held, also when the unit before had to wait.
+#[test]
+fn should_hold_nothing_when_the_peer_stalls_between_two_frames() {
+    let skipped = [&[0xfe, 0x88, 0x13, 0][..], &[0; 5000]].concat();
+    let mut wire = varint(70_000);
+    wire.extend(b"\xff\x06\0\0sNaPpY");
+    wire.extend(&skipped);
+    let first = wire.len();
+    wire.extend(&skipped);
+    let second = wire.len();
+    wire.push(0);
+    // The thread keeps its shared buffer, which this makes as large as a unit here needs.
+    block_on(cpu().receive_message(&mut &message(&sample(131_072))[..], 1 << 20)).unwrap();
+    for stall in [first, second] {
+        let mut stream = Stream {
+            stall,
+            ..Stream::new(&wire, 1000, true)
+        };
+        let waker = noop_waker();
+        let before = LIVE.with(Cell::get);
+        let mut future = Box::pin(cpu().receive_message(&mut stream, 1 << 20));
+        for _ in 0..30 {
+            let poll = pin!(future.as_mut()).poll(&mut Context::from_waker(&waker));
+            assert!(poll.is_pending());
+        }
+        let held = LIVE.with(Cell::get) - before - size_of_val(&*future);
+        assert_eq!(held, 0, "at {stall}");
+        drop(future);
+        assert_eq!(stream.at, stall);
+    }
+}
+
+/// A stream that claims more than it was asked for is refused, whichever buffer it read into.
+#[test]
+fn should_refuse_when_a_stream_claims_more_than_it_was_asked_for() {
+    /// Gives `honest` bytes of `inner`, waits once, and then claims one byte too many.
+    struct Boasting<'a> {
+        inner: &'a [u8],
+        honest: usize,
+        waited: bool,
+    }
+    impl AsyncRead for Boasting<'_> {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            out: &mut [u8],
+        ) -> Poll<io::Result<usize>> {
+            let count = out.len().min(self.honest);
+            if count != 0 {
+                let (given, left) = self.inner.split_at(count);
+                out[..count].copy_from_slice(given);
+                self.inner = left;
+                self.honest -= count;
+                return Poll::Ready(Ok(count));
+            }
+            if !std::mem::replace(&mut self.waited, true) {
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            Poll::Ready(Ok(out.len() + 1))
+        }
+    }
+    let wire = message(&sample(300));
+    for honest in 0..wire.len() {
+        for waited in [false, true] {
+            let mut stream = Boasting {
+                inner: &wire,
+                honest,
+                waited,
+            };
+            let error = block_on(cpu().receive_message(&mut stream, 300)).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::Other, "after {honest}");
+        }
+    }
+}
+
 /// The output bytes of the frames that are complete within the first `end` bytes.
 fn verified_before(wire: &[u8], end: usize) -> usize {
     let mut at = wire.iter().position(|byte| *byte < 128).unwrap() + 1;

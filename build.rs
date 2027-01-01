@@ -2,7 +2,8 @@ fn main() {
     let target = std::env::var("TARGET").expect("Cargo provides TARGET");
     assert_eq!(
         target, "x86_64-unknown-linux-gnu",
-        "the proven Snappy backend supports Linux GNU x86-64 only"
+        "the proved Snappy entries are for Linux GNU x86-64 only: declare the dependency under \
+         [target.'cfg(all(target_arch = \"x86_64\", target_os = \"linux\", target_env = \"gnu\"))'.dependencies]"
     );
     let assemblies = [
         "asm/x86-64/generated/read-u24.s",

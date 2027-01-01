@@ -218,12 +218,21 @@ responses and error chunks of both the lean and the beacon codec go through it. 
 before it, and its caller says which limit the frames have:
 
 ```rust
-static CPU: LazyLock<Option<Clmul>> = LazyLock::new(Clmul::detect);
+#[cfg(all(target_arch = "x86_64", target_os = "linux", target_env = "gnu"))]
 if let Some(cpu) = *CPU {
     let incoming = cpu.receive_length(io, max_chunk.min(remaining_total)).await?;
     let frames = frames.max_compressed(incoming.length());
     return incoming.receive(io, frames).await;
 }
+// The Rust reader, for every other machine.
+```
+
+`CPU` is a `static` with the same `cfg`, a `LazyLock<Option<Clmul>>` of `Clmul::detect`. The dependency
+has it too, because the crate does not build for another target:
+
+```toml
+[target.'cfg(all(target_arch = "x86_64", target_os = "linux", target_env = "gnu"))'.dependencies]
+snappy-asm = { git = "https://github.com/NyxFoundation/snappy-asm", rev = "..." }
 ```
 
 Only the text of one error changes: the two caps can no longer be told apart. The crate brings no

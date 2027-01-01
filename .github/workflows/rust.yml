@@ -58,6 +58,11 @@ jobs:
           cargo +nightly-2026-09-17 miri test --locked --lib receive
           if RUSTFLAGS='--cfg snappy_broken_step' cargo +nightly-2026-09-17 miri test --locked --lib receive > "$RUNNER_TEMP/miri.log" 2>&1; then exit 1; fi
           grep 'memory is uninitialized' "$RUNNER_TEMP/miri.log"
+      - name: Compile the library as a consumer under Miri gets it, without the model
+        env:
+          CARGO_TARGET_DIR: target/cfg-miri
+          RUSTFLAGS: --cfg miri
+        run: cargo +nightly-2026-09-17 check --locked --lib
       - name: Verify all ten boundary harnesses
         run: |
           cargo install --locked kani-verifier --version 0.68.0
