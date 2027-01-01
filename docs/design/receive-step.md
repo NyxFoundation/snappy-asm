@@ -18,7 +18,8 @@ part of it is proved.
 
 | Change | Reason |
 | --- | --- |
-| Input goes through one buffer per thread instead of one per message | Nothing is cleared per message, and a stopped peer holds less |
+| Input goes through one buffer per thread; a message gets room of its own only when it has to wait | Nothing is cleared for a message that arrives at once, and a stopped peer holds no more than before |
+| The stream is asked for at most 2 KiB at once | A larger copy can be thirty times slower on Zen 3 and 4 |
 | The checksum entries stop using the 16 KiB table | Its misses, not the receive loop, made one message slow on EPYC 9V45 |
 
 ### The table was the cause on EPYC 9V45
@@ -42,6 +43,23 @@ one shorter piece are each reduced with the multiplications that already reduce 
 last 1 to 7 bytes come from the last eight of the input, or one by one when it is shorter, so
 nothing outside it is read.
 This also answers the review of the checksum: 127 bytes take 19 ns instead of 45.
+
+### Copies from 2,112 bytes on
+
+glibc copies 2,112 bytes and more with `rep movsb` on Zen 3 and 4. That instruction is slow when the
+target lies 1 to 16 bytes after the source modulo 4096. Measured on the CI hosts, 16 KiB then take
+5.6 us instead of 0.18 on EPYC 7763 and 4.6 us instead of 0.16 on EPYC 9V74; EPYC 9V45 and Intel are
+not affected. A buffer that never moves meets the same placement every time. In the first runs with
+the shared buffer some messages were received at 0.59 to 0.9 times the speed of the Rust reader on
+those two CPUs, always the same ones for a given build. The copy happens inside the stream's
+`poll_read`, so its source is not known. Asking for at most 2,048 bytes at once keeps every copy
+below the limit. Today's reader can meet the same placement, at random.
+
+### Tried and left out
+
+Receiving an uncompressed frame in pieces, each copied and summed as it arrives, would need only a
+few KiB of the shared buffer. It is slightly faster when the input is in the cache and slower when
+it is not (lowest ratio 1.4 to 1.5 instead of 1.7), and it puts a running checksum into the state.
 
 ## The step
 
@@ -82,18 +100,27 @@ are unchanged. Nothing is returned to the caller but the error.
 **The next message.** `need` is 1, 4 or the size of a body whose header was accepted. The step asks
 only for bytes the current message must contain, so the stream is never read past its end.
 
-**Memory a stopped peer holds.** For input, the bytes of the current unit that have arrived, at
-most doubled, and nothing while no unit is cut. For output, twice the verified bytes and never more
-than declared. A declared length reserves nothing. The shared buffer of 76,490 bytes belongs to the
-runtime thread, not to a stream.
+**Memory a stopped peer holds.** For input, nothing when the stream stopped between two units. When
+it stopped inside one, the larger of 2 KiB, twice what arrived of this unit, and the largest earlier
+frame body of the same message; 76,490 bytes at most. For output, twice the verified bytes and never
+more than declared. A declared length reserves nothing. The shared buffer of 76,490 bytes belongs to
+the runtime thread, not to a stream.
 
 ## The adapter
 
 The buffer of the thread is taken at the start of a poll and put back at its end, so no future
-holds it across a wait. What arrives within one poll goes from it to the step. When the stream has
-to wait in the middle of a unit, the bytes that arrived are copied out, and the unit is completed
-there. The buffer is cleared when it first grows; afterwards it holds old input, which only the
+holds it across a wait. The stream is asked for at most 2,048 bytes at once. A unit that arrives
+within one poll goes from the buffer to the step. When the stream has to wait inside a unit, the
+bytes that arrived move to room of the message's own, and the rest is read there directly. That
+room serves the following units too, and is given back when the stream waits between two units.
+The thread's buffer is cleared when it first grows; afterwards it holds old input, which only the
 transport's `poll_read` could look at.
+
+How much to ask for is decided by a few lines of Rust outside the theorem, and they matter: one
+version of the prototype read past a short unit that followed a long one. The benchmark caught it
+and the tests did not, because their stream waited at every read. They now use packets that end
+anywhere. In the crate this decision becomes a pure function with a Kani proof that it never asks
+for more than the unit still needs.
 
 Output is not cleared. That is sound because the `Vec` length is always the verified size, and the
 proof has to show two things: every byte below the new verified size has been written, and the step
@@ -103,7 +130,38 @@ with a model of the step; a model that claims bytes it did not write is caught.
 
 ## Results
 
-RESULTS
+Time of Verity's Rust receiver divided by the prototype's, one message at a time. Each visit of a
+message times one receiver and the next visit the other, so both meet it with equal caches. "Cold"
+leaves the input out of the cache, "warm" reads it first, and "waits" is cold with a stream that
+runs dry after every 4 KiB. Entries are the lowest 95% bound over all messages; the condition is 1.
+"Before" is the form measured last: proved checksum with its table, proved decoder, and an input
+buffer per message.
+
+| CPU, messages | Cold: before | Cold: new | Warm: before | Warm: new | Waits: before | Waits: new |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| EPYC 9V45, 1,992 generated | 0.997 | 1.336 | 1.006 | 1.474 | 1.070 | 1.144 |
+| EPYC 9V74, generated | 0.985 | 1.389 | 1.410 | 1.622 | 1.290 | 1.262 |
+| EPYC 7763, generated | 1.126 | 1.721 | 1.318 | 1.844 | 1.240 | 1.333 |
+| Xeon 6973P-C, 6975P-C, 8573C, generated | 1.775 | 1.787 | 1.867 | 1.872 | 1.746 | 1.746 |
+| Ryzen 9 PRO 8945HS, 1,003 captured | 1.352 | 1.414 | 1.404 | 1.490 | not run | not run |
+
+- The message that stood out, a 16,680-byte column in one uncompressed chunk, went from 1.02-1.64 to
+  1.43-1.88 cold and from 1.03-1.74 to 1.51-2.05 warm on EPYC 9V45.
+- Messages of up to 128 bytes take 254 ns instead of 361 on EPYC (median, cold) and 236 instead of
+  330 on Xeon. Rust takes 1,984 and 2,630. Most of this comes from the shared buffer. Separating
+  the end of the checksum saves up to about 25 ns of it when the table is cached.
+- With waits the gain is small, because most units then need room of their own. On EPYC 9V74 the
+  lowest bound is slightly below the old one.
+- The checksum without a table and the step are C here; the decoder is the proved program. The
+  captured messages and one of the two sets of cold and warm runs were timed before the last change
+  to the adapter, which only affects streams that wait.
+
+Runs: [cold](https://github.com/NyxFoundation/snappy-asm/actions/runs/53016900429) and
+[earlier](https://github.com/NyxFoundation/snappy-asm/actions/runs/53006571980),
+[warm](https://github.com/NyxFoundation/snappy-asm/actions/runs/53016909347) and
+[earlier](https://github.com/NyxFoundation/snappy-asm/actions/runs/53006581197),
+[waits](https://github.com/NyxFoundation/snappy-asm/actions/runs/53016882576) and
+[EPYC 9V45](https://github.com/NyxFoundation/snappy-asm/actions/runs/53016891403).
 
 ## Which repository
 
@@ -116,7 +174,7 @@ RESULTS
 | Fit | the `u64` length prefix is not Snappy | matches what the repositories are for |
 
 Moving p2p-asm to Lean 4.37 and Kraken `731afe19` was tried on its `master`. The parts on RV64 and
-Waggle build unchanged, with all five dependencies at their pinned revisions. The x86-64 part needs
+Waggle build unchanged, with the four other dependencies at their pinned revisions. The x86-64 part needs
 the same mechanical edit as snappy-asm did: 171 files, 351 lines added and 27 removed, mostly
 `open Kraken.X64`. All proofs then pass and the five emitted files are identical. Its native tests
 and the two open varint pull requests (#17, #18) were not tried.
@@ -171,6 +229,6 @@ many bytes it needs, and the rest of the stack is unchanged.
 
 **Risks.** The assembly of the step is measured again before its proof is finished, since only its C
 form has been timed. The proof about iteration (4b) is new in kind here; it is about lists and
-numbers only and does not touch the machine. The adapter's loop stays tested Rust: the theorem
+numbers only and does not touch the machine. The adapter's loop stays Rust: the theorem
 covers every step and their composition, and assumes that the adapter passes exactly the bytes it
-was asked for.
+was asked for. Kani covers the size of each read, tests and Miri the rest.
