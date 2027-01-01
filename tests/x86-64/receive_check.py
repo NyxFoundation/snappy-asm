@@ -10,7 +10,9 @@ inaccessible pages (`receive_native.c`), and so are mutations of it, which have 
 
 import argparse
 import collections
+from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import resource
 import subprocess
@@ -39,6 +41,9 @@ MUTATIONS = [
     ("place in the output", "addq %rax, %rcx\nmovq %rcx, 192(%rbx)", "movq %rcx, 192(%rbx)", 1),
     ("decoder's result", "testq %rax, %rax\njne .Lsnappy_receive_rejected", "nop", 1),
     ("checksum", "cmpq %rcx, %rax\njne .Lsnappy_receive_rejected", "nop", 1),
+    ("frame without a checksum", "cmpq $4, %rdx\njb .Lsnappy_receive_rejected", "cmpq $3, %rdx\njb .Lsnappy_receive_rejected", 1),
+    ("fifth byte of a block's length", "cmpq $16, %r11\njae .Lsnappy_receive_rejected", "nop", 1),
+    ("stack", "pushq %rbx\n", "pushq %rbx\nmovq %rdi, -16(%rsp)\n", 1),
     ("saved register", "pushq %rbx\n", "pushq %rcx\n", 1),
 ]
 
@@ -50,6 +55,12 @@ def oracle(cases):
     answers = result.stdout.splitlines()
     assert len(answers) == len(cases), result.stderr
     return answers
+
+
+def oracle_apart(cases):
+    """One process for each stream: the specification copies lists byte by byte."""
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        return list(pool.map(lambda case: oracle([case])[0], cases))
 
 
 def check(cases, answers):
@@ -76,12 +87,8 @@ def check_limits(cases, answers):
             raise AssertionError(f"{name} {change:+} was not noticed")
 
 
-def check_verity(answer_all, slow=False):
-    """`slow` leaves out most long messages: the specification copies lists byte by byte."""
+def check_verity(answer_all):
     vectors = json.loads((ROOT / "tests/x86-64/receive_vectors.json").read_text())
-    if slow:
-        vectors = [vector for vector in vectors
-                   if not vector["name"].startswith("frames") or vector["name"] == "frames 65537"]
     cases = [(vector["cap"], bytes.fromhex(vector["stream"])) for vector in vectors]
     for vector, answer in zip(vectors, answer_all(cases)):
         kind, *rest = answer.split()
@@ -154,7 +161,7 @@ def main():
     assert min(at_limits[kind] for kind in ("done", "waiting", "rejected")) > 2, at_limits
     check_limits(limits, answers)
     print(f"Receive differential: {dict(counts)}, at the limits {dict(at_limits)}, "
-          f"{check_verity(oracle, slow=True)} answers of Verity's reader")
+          f"{check_verity(oracle_apart)} answers of Verity's reader")
 
 
 if __name__ == "__main__":

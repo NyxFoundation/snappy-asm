@@ -21,7 +21,7 @@ snap = "=1.1.2"
 
 [lints.rust]
 unsafe_code = "deny"
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(snappy_broken_step)'] }
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }

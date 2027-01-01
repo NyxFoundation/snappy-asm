@@ -18,7 +18,7 @@ from check_table_image import Elf
 
 
 TABLES = [f"asm/x86-64/generated/{name}.s"
-          for name in ("masked-crc32c", "decompress-block")]
+          for name in ("masked-crc32c", "decompress-block", "receive-step")]
 
 
 def committed(path):

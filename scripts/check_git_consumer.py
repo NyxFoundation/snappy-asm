@@ -24,6 +24,14 @@ fn main() {
     let mut input = Cursor::new(frame);
     assert_eq!(block_on(snappy_asm::read_framed(&mut input, 3, limits)).unwrap(), b"abc");
     assert_eq!(input.position(), 21);
+    let message = [&b"\\x03"[..], input.get_ref()].concat();
+    let mut input = Cursor::new(message);
+    let incoming = block_on(cpu.receive_length(&mut input, 3)).unwrap();
+    assert_eq!((incoming.length(), input.position()), (3, 1));
+    assert_eq!(block_on(incoming.receive(&mut input, 21)).unwrap(), b"abc");
+    assert_eq!(input.position(), 22);
+    input.set_position(0);
+    assert!(block_on(cpu.receive_message(&mut input, 2)).is_err());
 }
 '''
 

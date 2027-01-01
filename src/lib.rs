@@ -9,9 +9,11 @@ use std::{io, mem::MaybeUninit};
 #[allow(unsafe_code)]
 mod ffi;
 mod frame;
+mod receive;
 mod validate;
 
 pub use frame::{FrameLimits, read_framed};
+pub use receive::Incoming;
 
 #[derive(Clone, Copy)]
 struct NativeResult {
