@@ -111,7 +111,23 @@ def main():
     validation = examples / 'validation'
     validation.mkdir(exist_ok=True)
     shutil.copyfile(HERE / 'validation.rs', validation / 'mod.rs')
+    # The released crate, as a dependency of the benchmark only.
+    manifest = verity / 'crates/verity-p2p/Cargo.toml'
+    text = manifest.read_text()
+    if 'snappy-asm' not in text:
+        assert '[dev-dependencies]\n' in text
+        manifest.write_text(text.replace('[dev-dependencies]\n', '[dev-dependencies]\nsnappy-asm = { git = "https://github.com/NyxFoundation/snappy-asm", rev = "6a9f27fdba28b7d90b38bc1588c30b41fcb8d7d3" }\n', 1))
+        before = (verity / 'Cargo.lock').read_text().split('[[package]]')
+        subprocess.run(['cargo', '+1.97.1', 'metadata', '--format-version', '1'], cwd=verity, check=True,
+                       stdout=subprocess.DEVNULL)
+        after = (verity / 'Cargo.lock').read_text().split('[[package]]')
+        changed = [entry for entry in before if entry not in after and 'name = "verity-p2p"' not in entry]
+        assert not changed, 'the crate moved other dependencies of the baseline'
     objects = compile_objects(directory)
+    # The crate brings the same entries under their own names.
+    for name in ('receive_step', 'masked_crc32c_clmul', 'copy_crc32c_clmul'):
+        for obj in objects:
+            subprocess.run(['objcopy', '--redefine-sym', f'nyx_snappy_v1_{name}=bench_{name}', str(obj)], check=True)
     target = (args.target_dir or directory / 'target').resolve()
     subprocess.run(['cargo', '+1.97.1', 'rustc', '--locked', '--release', '-p', 'verity-p2p',
                     '--example', 'message_receive', '--', *[arg for obj in objects for arg in ['-C', f'link-arg={obj}']]],
